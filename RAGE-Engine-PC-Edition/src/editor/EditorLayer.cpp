@@ -687,6 +687,9 @@ bool EditorLayer::createNewProject(Scene& scene) {
     shadowSettings_ = render::ShadowSettings{};
     screenSpaceSettings_ = render::ScreenSpaceSettings{};
     exposureEv_ = 0.0F;
+    environmentHdrPath_ = "Assets/Environment/default.hdr";
+    environmentIntensity_ = 1.0F;
+    environmentRotationDegrees_ = 0.0F;
     uiScale_ = 1.0F;
     audioPreviewVolume_ = 0.8F;
     audioPreviewPath_.clear();
@@ -782,6 +785,9 @@ void EditorLayer::saveProjectSettings() {
     nlohmann::json settings{
       {"version", 1},
       {"exposureEv", exposureEv_},
+      {"environmentHdrPath", environmentHdrPath_},
+      {"environmentIntensity", environmentIntensity_},
+      {"environmentRotationDegrees", environmentRotationDegrees_},
       {"uiScale", uiScale_},
       {"audioPreviewVolume", audioPreviewVolume_},
       {"shadows", {
@@ -843,6 +849,14 @@ void EditorLayer::loadProjectSettings() {
     nlohmann::json settings;
     input >> settings;
     exposureEv_ = std::clamp(settings.value("exposureEv", 0.0F), -5.0F, 5.0F);
+    environmentHdrPath_ = settings.value("environmentHdrPath", environmentHdrPath_);
+    if (environmentHdrPath_.size() > 1024U) environmentHdrPath_.clear();
+    environmentIntensity_ = settings.value("environmentIntensity", 1.0F);
+    if (!std::isfinite(environmentIntensity_)) environmentIntensity_ = 1.0F;
+    environmentIntensity_ = std::clamp(environmentIntensity_, 0.0F, 8.0F);
+    environmentRotationDegrees_ = settings.value("environmentRotationDegrees", 0.0F);
+    if (!std::isfinite(environmentRotationDegrees_)) environmentRotationDegrees_ = 0.0F;
+    environmentRotationDegrees_ = std::clamp(environmentRotationDegrees_, -180.0F, 180.0F);
     uiScale_ = std::clamp(settings.value("uiScale", 1.0F), 0.75F, 1.5F);
     audioPreviewVolume_ = std::clamp(settings.value("audioPreviewVolume", 0.8F), 0.0F, 1.0F);
     const auto shadow = settings.value("shadows", nlohmann::json::object());
@@ -1504,6 +1518,49 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       ImGui::SliderFloat("Exposure (EV)", &exposureEv_, -5.0F, 5.0F, "%.2f EV");
       ImGui::TextWrapped("Exposure is applied to linear HDR scene color before ACES tone mapping. Material values remain unchanged.");
       if (ImGui::Button("Reset Exposure")) exposureEv_ = 0.0F;
+
+      ImGui::Separator();
+      ImGui::TextDisabled("PHOTOGRAPHIC ENVIRONMENT | RADIANCE HDR / RGBE");
+      std::array<char, 1024> environmentPathBuffer{};
+      const auto environmentPathLength = (std::min)(
+        environmentHdrPath_.size(), environmentPathBuffer.size() - 1U);
+      std::memcpy(environmentPathBuffer.data(), environmentHdrPath_.data(),
+                  environmentPathLength);
+      if (ImGui::InputText("HDR Environment (.hdr)", environmentPathBuffer.data(),
+                           environmentPathBuffer.size())) {
+        environmentHdrPath_ = environmentPathBuffer.data();
+      }
+      if (ImGui::Button("Browse HDRI...")) {
+        if (const auto selected = chooseEnvironmentHdrFile()) {
+          std::error_code pathError;
+          const auto absoluteSelection = std::filesystem::absolute(*selected, pathError);
+          if (!pathError && !activeProjectPath_.empty()) {
+            const auto relative = absoluteSelection.lexically_relative(activeProjectPath_);
+            if (!relative.empty() && !relative.is_absolute() &&
+                (relative.begin() == relative.end() || *relative.begin() != "..")) {
+              environmentHdrPath_ = relative.generic_string();
+            } else {
+              environmentHdrPath_ = absoluteSelection.string();
+            }
+          } else if (!pathError) {
+            environmentHdrPath_ = absoluteSelection.string();
+          } else {
+            environmentHdrPath_ = selected->string();
+          }
+          statusMessage_ = "Selected HDR environment: " + environmentHdrPath_;
+        }
+      }
+      ImGui::SameLine();
+      if (ImGui::Button("Clear HDRI")) {
+        environmentHdrPath_.clear();
+        environmentIntensity_ = 1.0F;
+        environmentRotationDegrees_ = 0.0F;
+      }
+      ImGui::SliderFloat("Environment Intensity", &environmentIntensity_,
+                         0.0F, 8.0F, "%.2fx");
+      ImGui::SliderFloat("Environment Rotation", &environmentRotationDegrees_,
+                         -180.0F, 180.0F, "%.1f deg");
+      ImGui::TextWrapped("Use a photographic .hdr/.rgbe panorama in linear radiance. Project-relative paths keep the environment portable; absolute paths work only on this machine. Intensity and rotation affect IBL sampling without rebuilding the HDR convolution.");
 
       ImGui::Separator();
       const auto preserveCustomShadowResolution = [this]() {
