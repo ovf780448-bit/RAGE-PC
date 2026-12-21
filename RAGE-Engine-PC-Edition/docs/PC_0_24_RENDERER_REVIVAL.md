@@ -131,7 +131,7 @@ Relevant source files:
 - Linear-data maps and occlusion are downsampled without sRGB transfer.
 - Metallic/roughness maps have their own semantic: metallic is averaged linearly, while roughness uses root-mean-square filtering to better preserve microfacet variance across mip levels.
 - Normal-map mip levels average decoded vectors and renormalize the result before re-encoding.
-- The decoded source pixel buffer is released after the CPU mip chain has been built and before the Vulkan staging allocation, reducing peak upload memory.
+- The decoded source pixel buffer is moved directly into the mip chain, avoiding a duplicate base-level image allocation; the finished chain is uploaded through a Vulkan staging buffer.
 - Material samplers use linear mip filtering and the highest supported anisotropy up to 16x; GPUs without sampler-anisotropy support retain a valid non-anisotropic path.
 - A dedicated CTest target checks mip counts, sRGB filtering, linear-data filtering, metallic/roughness variance, normal renormalization, odd-sized images and invalid input.
 
