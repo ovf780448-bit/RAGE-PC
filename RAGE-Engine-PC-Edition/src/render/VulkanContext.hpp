@@ -28,6 +28,8 @@ public:
                 float exposureEv, const render::ShadowSettings& shadowSettings,
                 const render::ScreenSpaceSettings& screenSpaceSettings,
                 const render::VolumetricCloudSettings& cloudSettings,
+                const std::filesystem::path& environmentHdrPath,
+                float environmentIntensity,float environmentRotationDegrees,
                 float elapsedSeconds);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
@@ -71,7 +73,7 @@ private:
  bool updateDrawTextureDescriptors(const RenderInstance& instance,std::uint32_t frameIndex);
  bool createDefaultMaterialTextures();
  bool createDefaultIblResources();
- bool ensureEnvironmentIbl();
+ bool ensureEnvironmentIbl(const std::filesystem::path& requestedPath);
  bool createIblTexture(const std::vector<glm::vec4>& pixels,std::uint32_t width,
                        std::uint32_t height,std::uint32_t layers,std::uint32_t mipLevels,
                        bool cube,TextureResource& texture);
@@ -158,6 +160,9 @@ private:
  glm::vec4 shadowCascadeSplits_{35.0F,100.0F,180.0F,300.0F};
  glm::vec4 shadowCascadeTexelWorldSize_{0.0F};
  render::ShadowSettings shadowSettings_{};
+ float environmentIntensity_{1.0F};
+ float environmentRotationRadians_{0.0F};
+ std::filesystem::path failedEnvironmentPath_{};
  VkBuffer vertexBuffer_{VK_NULL_HANDLE};VkDeviceMemory vertexBufferMemory_{VK_NULL_HANDLE};
  VkBuffer indexBuffer_{VK_NULL_HANDLE};VkDeviceMemory indexBufferMemory_{VK_NULL_HANDLE};
  std::uint32_t indexCount_{0},gridIndexCount_{0},gridFirstIndex_{0},gridVertexOffset_{0};
