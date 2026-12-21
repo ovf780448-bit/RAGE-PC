@@ -304,7 +304,7 @@ bool AssetCooker::inspectPackage(const std::filesystem::path& packageRoot,
       } else if (!report.missingFiles.empty()) {
         *error = "Asset package file is missing: " + report.missingFiles.front().string();
       } else if (!report.modifiedFiles.empty()) {
-        *error = "Asset package file differs from its manifest: " +
+        *error = "Asset package file size or checksum mismatch: " +
                  report.modifiedFiles.front().string();
       } else if (!report.unlistedFiles.empty()) {
         *error = "Asset package contains an unlisted file: " +
