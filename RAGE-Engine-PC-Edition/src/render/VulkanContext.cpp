@@ -976,7 +976,7 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
   return true;
 }
 
-bool VulkanContext::createTextureFromRgba(std::span<const std::uint8_t> pixels,
+bool VulkanContext::createTextureFromRgba(std::vector<std::uint8_t> pixels,
                                              std::uint32_t width,
                                              std::uint32_t height,
                                              render::MaterialMipSemantic semantic,
@@ -988,10 +988,12 @@ bool VulkanContext::createTextureFromRgba(std::span<const std::uint8_t> pixels,
     ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
   render::Rgba8MipChain mipChain;
   std::string mipError;
-  if (!render::buildRgba8MipChain(pixels, width, height, semantic, mipChain, &mipError)) {
+  if (!render::buildRgba8MipChain(std::span<const std::uint8_t>(pixels),
+                                  width, height, semantic, mipChain, &mipError)) {
     std::cerr << "Material texture mip generation failed: " << mipError << '\n';
     return false;
   }
+  std::vector<std::uint8_t>().swap(pixels);
 
   const std::uint32_t mipLevels = static_cast<std::uint32_t>(mipChain.levels.size());
   const VkDeviceSize uploadBytes = static_cast<VkDeviceSize>(mipChain.pixels.size());
@@ -1180,9 +1182,9 @@ bool VulkanContext::createTextureFromRgba(std::span<const std::uint8_t> pixels,
 bool VulkanContext::createDefaultMaterialTextures() {
   constexpr std::array<std::uint8_t,4> white{{255,255,255,255}};
   constexpr std::array<std::uint8_t,4> normal{{128,128,255,255}};
-  if(!createTextureFromRgba(std::span<const std::uint8_t>(white), 1U, 1U,
+  if(!createTextureFromRgba(std::vector<std::uint8_t>(white.begin(), white.end()), 1U, 1U,
                             render::MaterialMipSemantic::LinearData, defaultWhiteTexture_)) return false;
-  if(!createTextureFromRgba(std::span<const std::uint8_t>(normal), 1U, 1U,
+  if(!createTextureFromRgba(std::vector<std::uint8_t>(normal.begin(), normal.end()), 1U, 1U,
                             render::MaterialMipSemantic::NormalMap, defaultNormalTexture_)) {
     destroyTextureResource(defaultWhiteTexture_); return false;
   }
@@ -1239,8 +1241,7 @@ const VulkanContext::TextureResource& VulkanContext::resolveMaterialTexture(
     return fallback;
   }
   TextureResource texture;
-  if(!createTextureFromRgba(std::span<const std::uint8_t>(pixels),width,height,
-                            semantic,texture)) {
+  if(!createTextureFromRgba(std::move(pixels),width,height,semantic,texture)) {
     if(failedMaterialTextures_.insert(key).second)
       std::cerr<<"Texture upload failed; using a fallback: "<<resolved.string()<<'\n';
     return fallback;
