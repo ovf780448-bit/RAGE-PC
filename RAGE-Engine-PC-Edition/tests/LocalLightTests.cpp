@@ -31,10 +31,12 @@ int main() {
     require(mesh.meshRenderer.has_value(), "Receiver mesh component should be created.");
 
     auto& parent = scene.createEntity("Rotated Light Parent", rage::EntityKind::Empty);
+    const auto parentId = parent.id;
     parent.transform.position = {5.0F, 0.0F, 0.0F};
     parent.transform.rotation = {0.0F, 0.0F, 90.0F};
 
     auto& point = scene.createEntity("Point Light", rage::EntityKind::LocalLight);
+    const auto pointId = point.id;
     point.localLight->type = rage::LocalLightType::Point;
     point.transform.position = {2.0F, 3.0F, 4.0F};
     point.localLight->color = {0.8F, 0.6F, 0.4F};
@@ -42,21 +44,22 @@ int main() {
     point.localLight->range = 14.0F;
 
     auto& spot = scene.createEntity("Spot Light", rage::EntityKind::LocalLight);
+    const auto spotId = spot.id;
     spot.localLight->type = rage::LocalLightType::Spot;
     spot.localLight->direction = {0.0F, -1.0F, 0.0F};
     spot.localLight->innerConeDegrees = 15.0F;
     spot.localLight->outerConeDegrees = 28.0F;
     spot.transform.position = {1.0F, 0.0F, 0.0F};
-    const auto spotId = spot.id;
-    const auto pointId = point.id;
-    const auto parentId = parent.id;
     require(scene.setParent(spotId, parentId, false),
             "Spot light should be parented to the transform test entity.");
 
-    point.localLight->intensity = -5.0F;
-    point.localLight->range = 0.0F;
-    point.localLight->direction = {0.0F, 0.0F, 0.0F};
-    point.localLight->color = {2.0F, -1.0F, 0.5F};
+    auto* pointEntity = scene.findEntity(pointId);
+    require(pointEntity && pointEntity->localLight.has_value(),
+            "Point light should remain addressable after more entities are added.");
+    pointEntity->localLight->intensity = -5.0F;
+    pointEntity->localLight->range = 0.0F;
+    pointEntity->localLight->direction = {0.0F, 0.0F, 0.0F};
+    pointEntity->localLight->color = {2.0F, -1.0F, 0.5F};
 
     for (int i = 0; i < 20; ++i) {
       auto& extra = scene.createEntity("Extra Light " + std::to_string(i),
