@@ -123,9 +123,11 @@ struct Rgba8MipChain {
       output.pixels.resize(destinationOffset + destinationBytes);
 
       for (std::uint32_t y = 0; y < destinationHeight; ++y) {
-        const std::uint32_t yBegin = y * sourceHeight / destinationHeight;
+        const std::uint32_t yBegin = static_cast<std::uint32_t>(
+          static_cast<std::uint64_t>(y) * sourceHeight / destinationHeight);
         const std::uint32_t yEnd = std::max(
-          yBegin + 1U, (y + 1U) * sourceHeight / destinationHeight);
+          yBegin + 1U, static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(y + 1U) * sourceHeight / destinationHeight));
         for (std::uint32_t x = 0; x < destinationWidth; ++x) {
           const std::uint32_t xBegin = static_cast<std::uint32_t>(
             static_cast<std::uint64_t>(x) * sourceWidth / destinationWidth);
