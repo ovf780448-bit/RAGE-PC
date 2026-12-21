@@ -36,6 +36,12 @@ float hash31(vec3 p) {
   return fract((p.x + p.y) * p.z);
 }
 
+// Stable interleaved-gradient dither avoids frame-to-frame ray-start flicker.
+// Temporal cloud accumulation can later rotate this pattern with a validated history buffer.
+float interleavedGradientNoise(vec2 pixel) {
+  return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+}
+
 float noise3(vec3 p) {
   vec3 i = floor(p);
   vec3 f = fract(p);
@@ -121,7 +127,7 @@ vec3 integrateVolumetricCloud(vec3 origin, vec3 rayDirection, vec3 skyRadiance,
   int viewSteps = clamp(int(sky.cloudLighting.x + 0.5), 12, 56);
   int lightSteps = clamp(int(sky.cloudLighting.y + 0.5), 1, 6);
   float stepLength = (endDistance - startDistance) / float(viewSteps);
-  float jitter = hash31(vec3(gl_FragCoord.xy, mod(sky.cloudLighting.w, 4096.0)));
+  float jitter = interleavedGradientNoise(gl_FragCoord.xy);
   float t = startDistance + stepLength * jitter;
   float transmittance = 1.0;
   vec3 cloudRadiance = vec3(0.0);
