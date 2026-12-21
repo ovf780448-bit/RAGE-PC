@@ -990,7 +990,7 @@ bool VulkanContext::createTextureFromRgba(std::vector<std::uint8_t> pixels,
     ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
   render::Rgba8MipChain mipChain;
   std::string mipError;
-  if (!render::buildRgba8MipChain(std::span<const std::uint8_t>(pixels),
+  if (!render::buildRgba8MipChain(std::move(pixels),
                                   width, height, semantic, mipChain, &mipError)) {
     std::cerr << "Material texture mip generation failed: " << mipError << '\n';
     return false;
