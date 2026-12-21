@@ -127,17 +127,29 @@ Relevant source files:
 
 **Implemented in the renderer-revival branch**
 - Material textures now receive a complete CPU-generated mip chain instead of a single mip level.
-- sRGB color maps are downsampled in linear light, preventing dark/bright bias in distant texture samples.
-- Linear-data maps (metallic/roughness, occlusion and similar data) are downsampled without sRGB transfer.
+- sRGB color maps are downsampled in linear light. Their 256-entry decode transfer table is initialized once, avoiding repeated per-texel sRGB decode exponentiation on large textures.
+- Linear-data maps and occlusion are downsampled without sRGB transfer.
+- Metallic/roughness maps have their own semantic: metallic is averaged linearly, while roughness uses root-mean-square filtering to better preserve microfacet variance across mip levels.
 - Normal-map mip levels average decoded vectors and renormalize the result before re-encoding.
+- The decoded source pixel buffer is released after the CPU mip chain has been built and before the Vulkan staging allocation, reducing peak upload memory.
 - Material samplers use linear mip filtering and the highest supported anisotropy up to 16x; GPUs without sampler-anisotropy support retain a valid non-anisotropic path.
-- A dedicated CTest target checks mip counts, sRGB filtering, linear-data filtering, normal renormalization, odd-sized images and invalid input.
+- A dedicated CTest target checks mip counts, sRGB filtering, linear-data filtering, metallic/roughness variance, normal renormalization, odd-sized images and invalid input.
+
+**Implemented HDR environment controls**
+- The editor can choose a Radiance HDR/RGBE `.hdr` or `.rgbe` panorama from the project.
+- Project-relative environment paths are saved in `Config/EditorSettings.json`; absolute paths remain available for external files but are machine-specific.
+- Environment intensity and Y rotation are saved per project and applied to diffuse/specular IBL sampling in the PBR shader without regenerating the CPU convolution when either slider moves.
+- Clearing the selected HDRI restores the procedural Rayleigh/Mie atmosphere environment.
+- Missing or invalid files fall back to the procedural atmosphere instead of leaving a stale environment active.
+- HDRI replacement and fallback release old Vulkan images only after the device is idle, avoiding resource leaks and use-after-free during environment changes.
+
+The current HDR image decoder supports Radiance RGBE `.hdr`/`.rgbe`. OpenEXR is not yet supported by this importer, so choose the Radiance HDR download when sourcing an environment from an HDRI library.
 
 **Next**
 - Create a repeatable photographic benchmark scene, starting with the kit's pool-at-sunset concept. Include close-up stone/concrete, painted metal, glass, wet ground and water.
 - Establish a small, licensed CC0 material/HDRI library from Poly Haven and/or ambientCG. Preserve LICENSE/source metadata with imported assets.
 - Add material validation views for base color, normal, metallic/roughness, AO and emissive maps; make color-space expectations explicit in import settings.
-- Improve HDRI controls and quality: configurable environment resolution, intensity/exposure and rotation; avoid blocking the editor during expensive CPU IBL convolution.
+- Improve HDRI quality controls: configurable environment/irradiance/prefilter resolution and sample budgets, plus asynchronous or background CPU IBL convolution so large HDRIs do not stall the first frame.
 - Evaluate texture compression and explicit texture-memory budgets before raising default resolution. Keep sensible lower-memory profiles.
 
 **Exit criteria:** the same reference scene demonstrates visibly better distance/oblique-angle material stability and correct PBR response; no mip seams or normal-map shading loss; automated mip tests and Windows CI pass; texture memory and frame time are recorded.
