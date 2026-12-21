@@ -93,8 +93,8 @@ SSR and SSGI are screen-space approximations. They cannot see hidden or off-scre
 **Already implemented in the PC renderer**
 - A fullscreen Vulkan sky pass in `shaders/sky.frag`.
 - A procedural 3D value-noise density field with broad billows, secondary shapes, high-frequency erosion and a vertical cloud profile.
-- Ray intersection against a cloud-altitude slab and a jittered view-ray march.
-- Sun-direction light sampling for internal self-shadowing, forward-lit edges/silver lining and ambient fill.
+- Ray intersection against a cloud-altitude slab and a view-ray march with stable interleaved-gradient per-pixel start jitter to avoid time-varying sample flicker.
+- Sun-direction light sampling for internal self-shadowing, forward-lit edges/silver lining and ambient fill, using the active scene directional light shared with PBR/CSM.
 - Low/Medium/High/Ultra cloud quality budgets, bounded settings and per-project persistence in `Config/EditorSettings.json`.
 
 This is a real procedural volumetric ray marcher. It is not a flat sky texture. It is also not yet the complete weather/cloud pipeline described by the mobile reference.
