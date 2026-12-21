@@ -79,14 +79,15 @@ The Models tab now resolves a selected model before importing it into the scene.
 The **Package + Import** action stages the model and discovered files, cooks them into a unique directory under `Assets/Models`, validates the generated manifest through the existing cooker, and imports the packaged model path into the active scene. On scene-import failure, the newly created package directory is removed so a broken import does not leave an orphaned asset folder.
 
 
-## Project Asset Database — initial implementation
+## Project Asset Database — persistent identity and dependency graph
 
-- The Content Browser exposes **Scan Asset Database** for the active project.
-- The scan recursively indexes regular files under the project's \`Assets/\` directory.
-- Each record stores a project-relative path, lowercase extension, byte size and FNV-1a 64-bit content fingerprint.
-- A scan compares the current files with the previous snapshot and reports **Added**, **Modified** and **Removed** paths.
-- The persisted index is stored outside the scanned asset tree at \`.rage/asset-database.json\`.
-- A failed scan does not replace the last known-good in-memory snapshot. Symbolic links, non-regular files and Windows case-insensitive path collisions are rejected.
-- The database uses a versioned JSON format and writes through a temporary file with a backup fallback.
+- Every indexed asset receives a UUID v4-style persistent ID. IDs survive normal content edits and save/load cycles.
+- A unique rename or move preserves the previous ID when exactly one removed entry and one new entry have the same extension, size and content fingerprint. Ambiguous byte-identical files deliberately do not inherit IDs.
+- The database builds dependency edges from supported model files to discovered buffers, material libraries and textures using the existing `AssetDependencyResolver`.
+- Dependency edges store source and target asset IDs, not fragile file paths. The current UI reports the number of indexed assets, change events, dependency links and unresolved dependency warnings.
+- Model dependency failures are kept as diagnostics and do not discard the rest of the file index.
+- The version 2 JSON cache is stored outside `Assets/` at `.rage/asset-database.json`. Version 1 caches are still loadable and receive persistent IDs during migration.
 
-This is the first Asset Database slice, not the finished import manager. It does not yet generate stable GUIDs, watch the filesystem continuously, track dependencies between assets, or reimport changed files automatically. Those are the next integration steps.
+The current resolver-backed dependency scan covers `.3ds`, `.abc`, `.blend`, `.dae`, `.fbx`, `.glb`, `.gltf`, `.obj`, `.ply`, `.stl`, `.usd`, `.usdz`, `.wrl` and `.x3d` model extensions. Actual relationships depend on what the resolver can discover inside each format.
+
+This milestone still uses manual scans. Continuous filesystem watching, stable metadata across ambiguous duplicate-content moves, full format-specific sidecar traversal and automatic reimport are follow-up work.
