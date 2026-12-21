@@ -516,7 +516,7 @@ bool VulkanContext::createLogicalDevice() {
   if (!checkVk(vkCreateDevice(physicalDevice_, &info, nullptr, &device_), "vkCreateDevice")) return false;
 
   std::cout << "Material texture sampling: full mip chains, anisotropy "
-            << (samplerAnisotropyEnabled_ ? std::to_string(maxSamplerAnisotropy_) + "x" : "unsupported")
+            << (samplerAnisotropyEnabled_ ? std::to_string(maxSamplerAnisotropy_) + "x" : std::string("unsupported"))
             << ".\\n";
 
   vkGetDeviceQueue(device_, graphicsFamily_, 0, &graphicsQueue_);
