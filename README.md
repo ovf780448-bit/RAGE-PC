@@ -47,7 +47,7 @@ The package manifest records relative paths, file sizes, and FNV-1a 64-bit check
 
 `AssetCooker::inspectPackage` reports all package drift in one pass: missing files, modified files and unlisted leftovers. The older `validatePackage` call remains available and uses the same inspection implementation.
 
-The Content Browser also includes an initial Asset Database. It can scan the project's `Assets/` tree, persist file fingerprints in `.rage/asset-database.json`, and report added, modified and removed files. Continuous file watching, stable asset GUIDs, dependency graphs and automatic reimport remain follow-up work.
+The Content Browser includes a versioned Asset Database. It persists UUID-style asset IDs, compares content fingerprints, identifies unambiguous renames, and stores resolver-discovered model-to-resource dependency edges in `.rage/asset-database.json`. Version 1 indexes migrate to the current format. The current implementation scans manually and reports unresolved model dependencies; automatic file watching and reimport remain follow-up work.
 
 See [the 0.22 portable assets document](RAGE-Engine-PC-Edition/docs/PC_0_22_PORTABLE_ASSETS.md) for implementation details and known format-specific limitations. Complete USD layer traversal and every application-specific FBX sidecar convention are not claimed.
 
