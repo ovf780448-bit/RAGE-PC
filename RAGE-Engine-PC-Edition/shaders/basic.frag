@@ -17,6 +17,7 @@ layout(set=0,binding=0,std140) uniform DrawData {
   mat4 lightViewProjection[4]; vec4 shadowCascadeSplits; vec4 shadowCascadeTexelWorldSize;
   vec4 shadowSettings; vec4 surfaceParams;
   vec4 shadowFilterSettings; vec4 shadowQualitySettings;
+  vec4 environmentSettings; // IBL intensity, environment Y rotation in radians
 } drawData;
 layout(set=0,binding=1) uniform sampler2DArray directionalShadowMap;
 layout(set=0,binding=2) uniform sampler2D baseColorMap;
@@ -186,22 +187,31 @@ float specularOcclusion(float nDotV,float ao,float roughness){
   float exponent=exp2(-16.0*roughness-1.0);
   return clamp(pow(max(nDotV+ao,0.0),exponent)-1.0+ao,0.0,1.0);
 }
+vec3 rotateEnvironmentDirection(vec3 direction,float radians){
+  float c=cos(radians);
+  float s=sin(radians);
+  return vec3(c*direction.x-s*direction.z,direction.y,s*direction.x+c*direction.z);
+}
 vec3 shadeImageBasedLighting(vec3 base,vec3 n,vec3 v,float metallic,float roughness,float ao,
                              float clearcoat,float clearcoatRoughness){
   float nDotV=max(dot(n,v),0.001);
   vec3 f0=mix(vec3(0.04),base,metallic);
   vec3 fresnel=fresnelSchlickRoughness(nDotV,f0,roughness);
   vec3 diffuseWeight=(vec3(1.0)-fresnel)*(1.0-metallic);
-  vec3 diffuseIrradiance=texture(irradianceMap,n).rgb;
+  float environmentRotation=drawData.environmentSettings.y;
+  vec3 diffuseDirection=rotateEnvironmentDirection(n,environmentRotation);
+  vec3 diffuseIrradiance=texture(irradianceMap,diffuseDirection).rgb;
   vec3 reflectionDirection=reflect(-v,n);
+  vec3 environmentReflectionDirection=rotateEnvironmentDirection(
+    reflectionDirection,environmentRotation);
   float maxReflectionMip=float(max(textureQueryLevels(prefilteredEnvironmentMap)-1,0));
-  vec3 prefiltered=textureLod(prefilteredEnvironmentMap,reflectionDirection,
+  vec3 prefiltered=textureLod(prefilteredEnvironmentMap,environmentReflectionDirection,
                               roughness*maxReflectionMip).rgb;
   vec2 brdf=texture(brdfIntegrationLut,vec2(nDotV,roughness)).rg;
   vec3 specular=prefiltered*(fresnel*brdf.x+brdf.y);
   if(clearcoat>0.001){
     float coatF=0.04+0.96*pow(clamp(1.0-nDotV,0.0,1.0),5.0);
-    vec3 coatPrefiltered=textureLod(prefilteredEnvironmentMap,reflectionDirection,
+    vec3 coatPrefiltered=textureLod(prefilteredEnvironmentMap,environmentReflectionDirection,
                                     clearcoatRoughness*maxReflectionMip).rgb;
     vec2 coatBrdf=texture(brdfIntegrationLut,vec2(nDotV,clearcoatRoughness)).rg;
     vec3 coatSpecular=coatPrefiltered*(vec3(coatF)*coatBrdf.x+vec3(coatBrdf.y));
@@ -214,10 +224,10 @@ vec3 shadeImageBasedLighting(vec3 base,vec3 n,vec3 v,float metallic,float roughn
 
   // Preserve broad specular environment energy in open views while suppressing
   // reflections inside deeply occluded, rough creases.
-  vec3 sharpEnvironment=texture(environmentMap,reflectionDirection).rgb;
+  vec3 sharpEnvironment=texture(environmentMap,environmentReflectionDirection).rgb;
   specular=mix(specular,sharpEnvironment*fresnel,1.0-smoothstep(0.0,0.08,roughness));
   specular*=specularOcclusion(nDotV,ao,roughness);
-  return diffuse+specular;
+  return (diffuse+specular)*max(drawData.environmentSettings.x,0.0);
 }
 void main(){
   vec4 baseSample=texture(baseColorMap,texCoord);
