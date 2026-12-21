@@ -142,6 +142,7 @@ void Engine::run(){
                           editor_.exposureEv(),editor_.shadowSettings(),editor_.screenSpaceSettings(),
                           editor_.cloudSettings(),editor_.environmentHdrPath(),
                           editor_.environmentIntensity(),editor_.environmentRotationDegrees(),
+                          editor_.environmentIblQuality(),
                           static_cast<float>(clock_.elapsedSeconds()))){
    std::cerr<<"The Vulkan frame loop reported a fatal error.\n";break;}
 
