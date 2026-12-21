@@ -5,6 +5,7 @@
 #include "audio/AudioSystem.hpp"
 #include "render/Camera.hpp"
 #include "render/CloudSettings.hpp"
+#include "render/EnvironmentMap.hpp"
 #include "render/ShadowSettings.hpp"
 #include "render/ScreenSpaceSettings.hpp"
 #include "scene/Scene.hpp"
@@ -49,6 +50,9 @@ public:
   }
   [[nodiscard]] float environmentIntensity() const { return environmentIntensity_; }
   [[nodiscard]] float environmentRotationDegrees() const { return environmentRotationDegrees_; }
+  [[nodiscard]] render::IblQualityPreset environmentIblQuality() const {
+    return environmentIblQuality_;
+  }
   [[nodiscard]] const render::ShadowSettings& shadowSettings() const { return shadowSettings_; }
   [[nodiscard]] const render::ScreenSpaceSettings& screenSpaceSettings() const { return screenSpaceSettings_; }
   [[nodiscard]] const render::VolumetricCloudSettings& cloudSettings() const { return cloudSettings_; }
@@ -157,6 +161,7 @@ private:
   std::string environmentHdrPath_{"Assets/Environment/default.hdr"};
   float environmentIntensity_{1.0F};
   float environmentRotationDegrees_{0.0F};
+  render::IblQualityPreset environmentIblQuality_{render::IblQualityPreset::Balanced};
   render::ShadowSettings shadowSettings_{};
   render::ScreenSpaceSettings screenSpaceSettings_{};
   render::VolumetricCloudSettings cloudSettings_{};
