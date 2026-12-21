@@ -6,13 +6,14 @@ on:
     paths:
       - "Rage-Engine-PC-Edition-PC-0.22.zip"
       - ".github/workflows/prepare-source.yml"
+      - ".github/scripts/patch_portable_import.py"
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: rage-source-preparation-${{ github.ref }}
+  group: rage-source-preparation-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -113,6 +114,25 @@ jobs:
           print("\n".join(lines[:30]))
           print(f"Inventory complete: {len(entries)} files")
           PY
+
+      - name: Harden portable import pipeline
+        run: python3 .github/scripts/patch_portable_import.py source/Rage-Engine-PC-Edition
+
+      - name: Publish extracted source tree
+        shell: bash
+        run: |
+          rm -rf RAGE-Engine-PC-Edition
+          mkdir -p RAGE-Engine-PC-Edition
+          cp -a source/Rage-Engine-PC-Edition/. RAGE-Engine-PC-Edition/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A RAGE-Engine-PC-Edition
+          if git diff --cached --quiet; then
+            echo "Source tree already matches the imported 0.22 archive."
+          else
+            git commit -m "chore: extract and harden RAGE PC 0.22 source tree"
+            git push origin HEAD:main
+          fi
 
       - name: Upload extracted source and inventory
         uses: actions/upload-artifact@v4
