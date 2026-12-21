@@ -30,6 +30,14 @@ int main() {
   }};
   Rgba8MipChain srgb;
   std::string error;
+
+  std::vector<std::uint8_t> ownedBase(blackWhite.begin(), blackWhite.end());
+  Rgba8MipChain ownedMipChain;
+  require(buildRgba8MipChain(std::move(ownedBase), 2U, 1U,
+                             MaterialMipSemantic::SrgbColor, ownedMipChain, &error),
+          "Owned-buffer mip generation failed: " + error);
+  require(ownedBase.empty() && ownedMipChain.pixels.size() > blackWhite.size(),
+          "The ownership overload must move the source buffer into the mip chain without copying.");
   require(buildRgba8MipChain(blackWhite, 2U, 1U,
                              MaterialMipSemantic::SrgbColor, srgb, &error),
           "sRGB mip generation failed: " + error);
