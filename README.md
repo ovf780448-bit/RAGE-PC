@@ -32,6 +32,10 @@ The editor executable is produced at:
 out/build/windows-x64-release/Release/RAGEEditor.exe
 ```
 
+## Renderer update
+
+The next graphics milestone is documented in the [RAGE PC 0.24 Renderer Revival roadmap](RAGE-Engine-PC-Edition/docs/PC_0_24_RENDERER_REVIVAL.md). It records the current Vulkan renderer baseline, distinguishes the desktop implementation from archived mobile references, and defines staged work for lighting, shadows, reflections and volumetric clouds.
+
 ## Portable model import
 
 The existing portable import path resolves local dependencies before staging a model package. It preserves paths relative to the selected asset root and validates the generated manifest.
