@@ -9,6 +9,7 @@
 #include "scene/Scene.hpp"
 #include <array>
 #include <cstdint>
+#include <chrono>
 #include <filesystem>
 #include <span>
 #include <string>
@@ -173,6 +174,8 @@ private:
  TextureResource environmentMap_{},irradianceMap_{},prefilteredEnvironmentMap_{},brdfIntegrationLut_{};
  std::filesystem::file_time_type environmentTimestamp_{};
  std::filesystem::path environmentResolvedPath_{};
+ std::filesystem::path lastEnvironmentRequestedPath_{};
+ std::chrono::steady_clock::time_point nextEnvironmentFileProbe_{};
  bool environmentTimestampValid_{false};
  bool environmentLoaded_{false};
  std::unordered_map<std::string,TextureResource> materialTextureCache_;
