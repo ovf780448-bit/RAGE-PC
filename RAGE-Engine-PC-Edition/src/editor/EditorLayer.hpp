@@ -36,6 +36,18 @@ public:
   [[nodiscard]] const glm::vec4& viewportRect() const { return viewportRect_; }
   [[nodiscard]] std::uint64_t selectedEntity() const { return selectedEntity_; }
   [[nodiscard]] float exposureEv() const { return exposureEv_; }
+  [[nodiscard]] std::filesystem::path environmentHdrPath() const {
+    if (environmentHdrPath_.empty()) return {};
+    try {
+      const auto authored = std::filesystem::u8path(environmentHdrPath_);
+      if (authored.is_absolute() || activeProjectPath_.empty()) return authored;
+      return (activeProjectPath_ / authored).lexically_normal();
+    } catch (const std::exception&) {
+      return {};
+    }
+  }
+  [[nodiscard]] float environmentIntensity() const { return environmentIntensity_; }
+  [[nodiscard]] float environmentRotationDegrees() const { return environmentRotationDegrees_; }
   [[nodiscard]] const render::ShadowSettings& shadowSettings() const { return shadowSettings_; }
   [[nodiscard]] const render::ScreenSpaceSettings& screenSpaceSettings() const { return screenSpaceSettings_; }
   [[nodiscard]] const render::VolumetricCloudSettings& cloudSettings() const { return cloudSettings_; }
@@ -141,6 +153,9 @@ private:
   float rotationSnapStep_{15.0F};
   float scaleSnapStep_{0.1F};
   float exposureEv_{0.0F};
+  std::string environmentHdrPath_{"Assets/Environment/default.hdr"};
+  float environmentIntensity_{1.0F};
+  float environmentRotationDegrees_{0.0F};
   render::ShadowSettings shadowSettings_{};
   render::ScreenSpaceSettings screenSpaceSettings_{};
   render::VolumetricCloudSettings cloudSettings_{};
