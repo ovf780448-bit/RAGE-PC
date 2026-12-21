@@ -1,0 +1,79 @@
+name: RAGE Windows x64 CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "RAGE-Engine-PC-Edition/**"
+      - ".github/workflows/windows-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "RAGE-Engine-PC-Edition/**"
+      - ".github/workflows/windows-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rage-windows-ci-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Vulkan SDK
+        shell: pwsh
+        run: |
+          $release = Invoke-RestMethod -Uri "https://vulkan.lunarg.com/sdk/latest.json"
+          $version = $release.windows
+          if ([string]::IsNullOrWhiteSpace($version)) {
+            throw "Could not resolve the latest Windows Vulkan SDK version."
+          }
+
+          $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$version.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+
+          $process = Start-Process -FilePath $installer -ArgumentList @(
+            "--accept-licenses", "--default-answer", "--confirm-command", "install"
+          ) -Wait -PassThru
+          if ($process.ExitCode -ne 0) {
+            throw "Vulkan SDK installation failed with exit code $($process.ExitCode)"
+          }
+
+          $sdk = "C:\VulkanSDK\$version"
+          if (-not (Test-Path (Join-Path $sdk "Bin\glslc.exe"))) {
+            throw "Vulkan SDK installation completed but glslc.exe was not found."
+          }
+          "VULKAN_SDK=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          (Join-Path $sdk "Bin") | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Configure Windows x64 Release
+        working-directory: RAGE-Engine-PC-Edition
+        run: cmake --preset windows-x64-release
+
+      - name: Build editor and test targets
+        working-directory: RAGE-Engine-PC-Edition
+        run: cmake --build --preset build-release --parallel 2
+
+      - name: Run full CTest suite
+        working-directory: RAGE-Engine-PC-Edition
+        run: ctest --test-dir out/build/windows-x64-release -C Release --output-on-failure
+
+      - name: Upload Windows x64 build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RAGE-PC-Windows-x64
+          path: |
+            RAGE-Engine-PC-Edition/out/build/windows-x64-release/Release/RAGEEditor.exe
+            RAGE-Engine-PC-Edition/out/build/windows-x64-release/Release/shaders/*.spv
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 7
