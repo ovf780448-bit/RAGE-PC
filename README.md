@@ -1,6 +1,6 @@
 # RAGE PC
 
-RAGE PC Edition 0.22.1 is a Windows-first C++20 game-engine project.
+RAGE PC Edition 0.23.0 is a Windows-first C++20 game-engine project.
 
 ## Source layout
 
@@ -47,9 +47,9 @@ The package manifest records relative paths, file sizes, and FNV-1a 64-bit check
 
 `AssetCooker::inspectPackage` reports all package drift in one pass: missing files, modified files and unlisted leftovers. The older `validatePackage` call remains available and uses the same inspection implementation.
 
-The Content Browser includes a versioned Asset Database. It persists UUID-style asset IDs, compares content fingerprints, identifies unambiguous renames, and stores resolver-discovered model-to-resource dependency edges in `.rage/asset-database.json`. Version 1 indexes migrate to the current format. The current implementation scans manually and reports unresolved model dependencies; automatic file watching and reimport remain follow-up work.
+The Content Browser now uses a versioned Asset Database with persistent UUID-style IDs, content fingerprints, unambiguous move detection and a resolver-backed dependency graph in `.rage/asset-database.json`. A recursive Windows file watcher feeds a debounced background indexing worker, so additions, edits, removals and renames update the index without a manual scan or an editor-frame stall. The manager also lists model assets affected by changed dependencies for safe reimport review. Version 1 indexes migrate to the current format.
 
-See [the 0.22 portable assets document](RAGE-Engine-PC-Edition/docs/PC_0_22_PORTABLE_ASSETS.md) for implementation details and known format-specific limitations. Complete USD layer traversal and every application-specific FBX sidecar convention are not claimed.
+See [the 0.23 project-management document](RAGE-Engine-PC-Edition/docs/PC_0_23_PROJECT_MANAGEMENT.md) and [the portable asset pipeline notes](RAGE-Engine-PC-Edition/docs/PC_0_22_PORTABLE_ASSETS.md). Complete USD layer traversal and every application-specific FBX sidecar convention are not claimed.
 
 ## CI
 
