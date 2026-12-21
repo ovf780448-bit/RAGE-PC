@@ -17,6 +17,7 @@
 #include <optional>
 #include <array>
 #include <filesystem>
+#include <exception>
 
 namespace rage {
 
