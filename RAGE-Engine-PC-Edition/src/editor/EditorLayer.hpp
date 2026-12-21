@@ -1,7 +1,7 @@
 #pragma once
 
 #include "assets/AssetDependencyResolver.hpp"
-#include "assets/AssetDatabase.hpp"
+#include "assets/AssetProjectManager.hpp"
 #include "audio/AudioSystem.hpp"
 #include "render/Camera.hpp"
 #include "render/CloudSettings.hpp"
@@ -103,9 +103,7 @@ private:
   bool projectManagerOpen_{true};
   bool projectLoaded_{false};
   int activeAssetTab_{0};
-  AssetDatabase assetDatabase_;
-  std::vector<AssetDatabaseChange> assetDatabaseChanges_;
-  std::filesystem::path assetDatabaseFile_;
+  AssetProjectManager assetProjectManager_;
   std::filesystem::path pendingModelFile_;
   std::filesystem::path pendingAssetRoot_;
   AssetDependencyReport pendingDependencyReport_;
