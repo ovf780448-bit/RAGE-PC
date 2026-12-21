@@ -4,6 +4,23 @@ Status: renderer baseline audited against `main` commit `24e3a60915f47581c1e437c
 
 This document is the working source of truth for the next graphics update. It separates features that already exist in the Windows/Vulkan renderer from capabilities that are only present in archived mobile reference code or remain future work.
 
+The visual north star is **photographic, physically grounded open-world rendering**: believable surface response, natural illumination, convincing atmosphere and water, and consistent image quality from close-up materials to wide outdoor scenes. "GTA 10" is an aspirational quality target, not a claim that a small engine update can reproduce the production scale or full rendering stack of a major commercial game.
+
+The supplied *Kit de realismo da RAGE Engine* recommends building one small, exceptionally convincing reference scene first (its example is a swimming pool at sunset), then expanding the technique set one system at a time while measuring frame time. That sequencing is adopted here.
+
+### Adapting the supplied kit to the actual PC engine
+
+The kit describes a Three.js implementation and lists WebGL/WebGPU packages. The current PC project is a native C++20/Vulkan renderer. Three.js modules such as `three-clouds-webgpu`, `three-geospatial`, `three-gpu-pathtracer` and the listed water packages are therefore **not drop-in dependencies** for RAGE PC. Their techniques can be studied and ported into Vulkan, but their JavaScript renderer code cannot simply be linked into this engine.
+
+The kit's transferable priorities are:
+- Photographic HDRIs for environment lighting and high-quality PBR texture sets from sources such as Poly Haven and ambientCG, retaining their asset licenses.
+- Correct material channels and texture filtering, not only a more dramatic lighting preset.
+- Cascaded shadows with PCSS/contact detail, screen-space indirect light and reflections.
+- A dedicated water system, followed by more advanced cloud/weather work.
+- One change at a time, with FPS and memory checked after each change.
+
+The PC renderer already contains CSM/PCSS, SSR, SSGI, HDRI import/IBL and a procedural volumetric sky. The update should improve and connect those real systems instead of importing a second renderer or duplicating existing features.
+
 ## Goals
 
 - Preserve the existing Windows-first C++20 and Vulkan renderer.
@@ -106,53 +123,83 @@ Relevant source files:
 
 ## 3. Update plan
 
-### 0.24.A — Baseline, diagnostics and measurement
+### 0.24.A — Photographic material foundation
 
-- Preserve the current rendering path as the reference baseline.
-- Add repeatable scenes for material response, direct lighting, cascaded shadows, reflective surfaces, indoor/outdoor transitions and cloud close-ups.
+**Implemented in the renderer-revival branch**
+- Material textures now receive a complete CPU-generated mip chain instead of a single mip level.
+- sRGB color maps are downsampled in linear light, preventing dark/bright bias in distant texture samples.
+- Linear-data maps (metallic/roughness, occlusion and similar data) are downsampled without sRGB transfer.
+- Normal-map mip levels average decoded vectors and renormalize the result before re-encoding.
+- Material samplers use linear mip filtering and the highest supported anisotropy up to 16x; GPUs without sampler-anisotropy support retain a valid non-anisotropic path.
+- A dedicated CTest target checks mip counts, sRGB filtering, linear-data filtering, normal renormalization, odd-sized images and invalid input.
+
+**Next**
+- Create a repeatable photographic benchmark scene, starting with the kit's pool-at-sunset concept. Include close-up stone/concrete, painted metal, glass, wet ground and water.
+- Establish a small, licensed CC0 material/HDRI library from Poly Haven and/or ambientCG. Preserve LICENSE/source metadata with imported assets.
+- Add material validation views for base color, normal, metallic/roughness, AO and emissive maps; make color-space expectations explicit in import settings.
+- Improve HDRI controls and quality: configurable environment resolution, intensity/exposure and rotation; avoid blocking the editor during expensive CPU IBL convolution.
+- Evaluate texture compression and explicit texture-memory budgets before raising default resolution. Keep sensible lower-memory profiles.
+
+**Exit criteria:** the same reference scene demonstrates visibly better distance/oblique-angle material stability and correct PBR response; no mip seams or normal-map shading loss; automated mip tests and Windows CI pass; texture memory and frame time are recorded.
+
+### 0.24.B — Reference scene, diagnostics and measurement
+
+- Preserve the current renderer path as the before/after reference.
+- Add repeatable views for material response, direct lighting, cascaded shadows, reflective surfaces, indoor/outdoor transitions, water and cloud close-ups.
 - Add pass-level GPU timing where supported, CPU submission timing, resolution tracking and resource-memory estimates.
 - Add debug views for HDR, normals/roughness, albedo/metallic, depth/Hi-Z, shadow cascades, SSR confidence, SSGI history and cloud density/transmittance.
-- Record baseline captures and frame-time/memory numbers at 1080p and 1440p on at least two GPU tiers.
+- Record captures and frame-time/memory numbers at 1080p and 1440p on at least two GPU tiers.
 - Keep optional timing/debug paths disabled or low-overhead in normal editor use.
 
-**Exit criteria:** Release build and CTest pass; Vulkan validation layers show no resource lifetime, descriptor, layout or synchronization errors; baseline captures and measurements are recorded. Do not claim a visual improvement without a before/after capture.
+**Exit criteria:** Release build and CTest pass; Vulkan validation layers show no resource lifetime, descriptor, layout or synchronization errors; baseline captures and measurements are recorded. Do not claim visual improvement without a before/after capture.
 
-### 0.24.B — Lighting expansion
+### 0.24.C — Physically grounded lighting
 
 - Introduce point and spot light components with finite, validated photometric parameters, range and attenuation.
 - Add a bounded local-light data upload path and a documented per-frame light budget.
 - Select a light-list strategy appropriate to the current renderer, starting with a small bounded path before considering tiled/clustered lighting.
 - Integrate local lights into the existing GGX/clearcoat material response without changing the directional sun/IBL baseline.
 - Add Inspector controls, scene serialization, test coverage and light gizmos.
-- Keep local-light shadows as a separate follow-up so lighting and shadow regressions can be isolated.
+- Improve the HDRI/sky balance so direct sun, environment fill and exposure do not wash out material response.
 
 **Exit criteria:** deterministic light evaluation tests, stable scene save/load, overlapping-light test scenes and measured CPU/GPU cost at several light counts.
 
-### 0.24.C — Shadow quality and local shadows
+### 0.24.D — Contact detail and shadows
 
 - Preserve four-cascade directional CSM as the compatibility path.
-- Revalidate cascade fitting, receiver bias and PCSS across the quality presets.
+- Revalidate cascade fitting, receiver bias and PCSS across quality presets.
+- Add contact-shadow/AO detail using the existing depth/normal data, with a tested fallback on hardware where the preferred path is too expensive.
 - Add point/spot shadows with a bounded atlas/cubemap allocation policy and explicit memory limits.
-- Add contact-shadow support only after the depth/normal inputs and temporal stability are validated.
 - Expose per-light cast-shadow controls and diagnostics for allocation, filtering and cascade selection.
 
-**Exit criteria:** no unacceptable acne, peter-panning, cascade seams or unstable filtering in the validation scenes; memory and GPU time remain within the documented preset budgets.
+**Exit criteria:** no unacceptable acne, peter-panning, cascade seams or unstable filtering in reference scenes; memory and GPU time remain within documented preset budgets.
 
-### 0.24.D — Reflection and temporal reconstruction
+### 0.24.E — Reflection and temporal reconstruction
 
 - Add object motion vectors with reset rules for spawn, deletion, teleport, camera cuts and scene reload.
 - Add temporal SSR history with reprojection, hit/depth/normal/roughness/confidence validation and neighborhood clamping.
 - Reproject SSGI using object motion where available while retaining a camera-only fallback.
+- Add planar reflections for selected mirror/water surfaces where SSR cannot provide a complete view.
 - Add debug views for motion, disocclusion, history confidence and rejected samples.
 - Preserve environment IBL as the fallback for every invalid or off-screen screen-space reflection.
 
 **Exit criteria:** camera pan, moving-object, disocclusion and scene-transition tests show no persistent ghosting or stale reflections; cost and history memory are measured.
 
-### 0.24.E — Volumetric cloud upgrade
+### 0.24.F — Water
+
+- Start with a bounded pool/lake surface for the reference scene, then expand toward ocean rendering.
+- Evaluate FFT-based ocean waves for large bodies of water, with configurable wave spectrum, wind and quality profiles.
+- Add physically coherent Fresnel reflection/refraction, depth tinting, shoreline fade, foam and underwater light absorption.
+- Reuse the environment/planar/SSR reflection hierarchy where appropriate instead of introducing a separate renderer.
+- Keep water simulation resolution and update frequency under explicit CPU/GPU budgets.
+
+**Exit criteria:** repeatable pool and open-water scenes, stable reflection/refraction at camera angles, frame-time measurements and no reliance on Three.js-only code.
+
+### 0.24.G — Volumetric clouds and weather
 
 - Port the reference Perlin-Worley/Worley volumes and blue-noise sampling into Vulkan-owned 3D/2D resources.
 - Keep procedural fallback noise so missing assets or unsupported resource limits never make the sky disappear.
-- Improve macro cloud shape, detail erosion, wind continuity and sun-light integration using the reference weather/thermodynamic signals where appropriate.
+- Improve macro cloud shape, detail erosion, wind continuity and sun-light integration using reference weather/thermodynamic signals where appropriate.
 - Add temporal accumulation and a lower-resolution cloud path with depth-aware reconstruction.
 - Develop cloud-to-scene shadowing as a separate pass/feature with explicit quality and distance limits.
 - Keep cloud quality presets tied to ray budgets, texture memory, viewport resolution and measured frame time.
