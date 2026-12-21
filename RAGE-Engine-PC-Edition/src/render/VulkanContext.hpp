@@ -31,6 +31,7 @@ public:
                 const render::VolumetricCloudSettings& cloudSettings,
                 const std::filesystem::path& environmentHdrPath,
                 float environmentIntensity,float environmentRotationDegrees,
+                render::IblQualityPreset environmentIblQuality,
                 float elapsedSeconds);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
@@ -73,8 +74,10 @@ private:
  bool updateDrawUniform(const RenderInstance& instance,std::uint32_t frameIndex);
  bool updateDrawTextureDescriptors(const RenderInstance& instance,std::uint32_t frameIndex);
  bool createDefaultMaterialTextures();
- bool createDefaultIblResources();
- bool ensureEnvironmentIbl(const std::filesystem::path& requestedPath);
+ bool createDefaultIblResources(
+   render::IblQualityPreset quality = render::IblQualityPreset::Balanced);
+ bool ensureEnvironmentIbl(const std::filesystem::path& requestedPath,
+                           render::IblQualityPreset quality);
  bool createIblTexture(const std::vector<glm::vec4>& pixels,std::uint32_t width,
                        std::uint32_t height,std::uint32_t layers,std::uint32_t mipLevels,
                        bool cube,TextureResource& texture);
@@ -176,6 +179,11 @@ private:
  std::filesystem::path environmentResolvedPath_{};
  std::filesystem::path lastEnvironmentRequestedPath_{};
  std::chrono::steady_clock::time_point nextEnvironmentFileProbe_{};
+ render::IblQualityPreset lastEnvironmentProbeQuality_{render::IblQualityPreset::Balanced};
+ render::IblQualityPreset environmentIblQuality_{render::IblQualityPreset::Balanced};
+ render::IblQualityPreset resolvedEnvironmentIblQuality_{render::IblQualityPreset::Balanced};
+ bool environmentIblQualityValid_{false};
+ bool resolvedEnvironmentIblQualityValid_{false};
  bool environmentTimestampValid_{false};
  bool environmentLoaded_{false};
  std::unordered_map<std::string,TextureResource> materialTextureCache_;
