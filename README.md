@@ -1,6 +1,6 @@
 # RAGE PC
 
-RAGE PC Edition 0.22.0 is a Windows-first C++20 game-engine project.
+RAGE PC Edition 0.22.1 is a Windows-first C++20 game-engine project.
 
 ## Source layout
 
@@ -44,6 +44,8 @@ Current explicit dependency handling includes:
 - External material texture references exposed by Assimp for other supported formats
 
 The package manifest records relative paths, file sizes, and FNV-1a 64-bit checksums. Checksums detect accidental changes; they are not cryptographic signatures. The resolver intentionally rejects missing files, absolute/remote URIs, symlinks, and paths escaping the selected asset root.
+
+`AssetCooker::inspectPackage` reports all package drift in one pass: missing files, modified files and unlisted leftovers. The older `validatePackage` call remains available and uses the same inspection implementation.
 
 See [the 0.22 portable assets document](RAGE-Engine-PC-Edition/docs/PC_0_22_PORTABLE_ASSETS.md) for implementation details and known format-specific limitations. Complete USD layer traversal and every application-specific FBX sidecar convention are not claimed.
 
