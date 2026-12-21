@@ -1,4 +1,5 @@
 #include "editor/EditorLayer.hpp"
+#include "assets/AssetCooker.hpp"
 #include "scene/PrimitiveMeshes.hpp"
 
 #include <imgui.h>
@@ -2524,6 +2525,23 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
             ? "Could not create the portable model package." : packageError);
         }
 
+        AssetPackageValidationReport validationReport;
+        AssetCooker packageCooker;
+        if (!packageCooker.inspectPackage(package.destinationRoot, validationReport,
+                                          &packageError)) {
+          const std::string details =
+            " (missing: " + std::to_string(validationReport.missingFiles.size()) +
+            ", modified: " + std::to_string(validationReport.modifiedFiles.size()) +
+            ", unlisted: " + std::to_string(validationReport.unlistedFiles.size()) +
+            ", manifest/errors: " + std::to_string(validationReport.errors.size()) + ")";
+          std::error_code cleanupError;
+          std::filesystem::remove_all(package.destinationRoot, cleanupError);
+          throw std::runtime_error(
+            "The staged portable model package failed validation: " +
+            (packageError.empty() ? std::string("unknown package validation error")
+                                  : packageError) + details);
+        }
+
         const auto modelRelative = packagedReport.modelPath.lexically_relative(
           packagedReport.assetRoot);
         if (modelRelative.empty() || *modelRelative.begin() == "..") {
@@ -2546,7 +2564,7 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
           if (entity.meshRenderer) selectedEntity_ = entity.id;
         }
         recordCommand(scene, before, "Import packaged 3D model");
-        statusMessage_ = "Imported " + pendingModelFile_.filename().string() +
+        statusMessage_ = "Imported and validated " + pendingModelFile_.filename().string() +
           " with " + std::to_string(package.files.size()) +
           " packaged files. Portable assets: " +
           (package.destinationRoot.lexically_relative(projectAssets)).generic_string();
