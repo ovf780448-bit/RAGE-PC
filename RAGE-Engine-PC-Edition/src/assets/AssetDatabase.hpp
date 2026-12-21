@@ -10,10 +10,12 @@ namespace rage {
 enum class AssetDatabaseChangeKind {
   Added,
   Modified,
-  Removed
+  Removed,
+  Moved
 };
 
 struct AssetDatabaseEntry {
+  std::string id;
   std::filesystem::path relativePath;
   std::string extension;
   std::uintmax_t sizeBytes{0};
@@ -23,6 +25,18 @@ struct AssetDatabaseEntry {
 struct AssetDatabaseChange {
   AssetDatabaseChangeKind kind{AssetDatabaseChangeKind::Added};
   std::filesystem::path relativePath;
+  std::filesystem::path previousPath;
+};
+
+struct AssetDatabaseDependency {
+  std::string sourceAssetId;
+  std::string targetAssetId;
+  std::string kind;
+};
+
+struct AssetDatabaseDependencyIssue {
+  std::filesystem::path assetPath;
+  std::string message;
 };
 
 class AssetDatabase final {
@@ -47,8 +61,18 @@ public:
     return entries_;
   }
 
+  [[nodiscard]] const std::vector<AssetDatabaseDependency>& dependencies() const noexcept {
+    return dependencies_;
+  }
+
+  [[nodiscard]] const std::vector<AssetDatabaseDependencyIssue>& dependencyIssues() const noexcept {
+    return dependencyIssues_;
+  }
+
 private:
   std::vector<AssetDatabaseEntry> entries_;
+  std::vector<AssetDatabaseDependency> dependencies_;
+  std::vector<AssetDatabaseDependencyIssue> dependencyIssues_;
 };
 
 } // namespace rage
