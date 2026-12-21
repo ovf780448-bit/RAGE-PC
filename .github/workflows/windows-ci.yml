@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rage-windows-ci-${{ github.ref }}-${{ github.sha }}
+  group: rage-windows-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
