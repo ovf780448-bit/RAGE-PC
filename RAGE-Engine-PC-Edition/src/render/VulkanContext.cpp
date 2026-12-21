@@ -976,25 +976,19 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
   return true;
 }
 
-bool VulkanContext::createTextureFromRgba(const std::uint8_t* pixels,
+bool VulkanContext::createTextureFromRgba(std::span<const std::uint8_t> pixels,
                                              std::uint32_t width,
                                              std::uint32_t height,
-                                             VkFormat format,
-                                             TextureResource& texture,
-                                             bool normalMap) {
-  if (!pixels || width == 0U || height == 0U || commandPool_ == VK_NULL_HANDLE) return false;
+                                             render::MaterialMipSemantic semantic,
+                                             TextureResource& texture) {
+  if (pixels.empty() || width == 0U || height == 0U ||
+      commandPool_ == VK_NULL_HANDLE) return false;
 
-  const auto semantic = normalMap
-    ? render::MaterialMipSemantic::NormalMap
-    : (format == VK_FORMAT_R8G8B8A8_SRGB
-        ? render::MaterialMipSemantic::SrgbColor
-        : render::MaterialMipSemantic::LinearData);
+  const VkFormat format = semantic == render::MaterialMipSemantic::SrgbColor
+    ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
   render::Rgba8MipChain mipChain;
   std::string mipError;
-  if (!render::buildRgba8MipChain(
-        std::span<const std::uint8_t>(pixels,
-          static_cast<std::size_t>(static_cast<std::uint64_t>(width) * height * 4ULL)),
-        width, height, semantic, mipChain, &mipError)) {
+  if (!render::buildRgba8MipChain(pixels, width, height, semantic, mipChain, &mipError)) {
     std::cerr << "Material texture mip generation failed: " << mipError << '\n';
     return false;
   }
@@ -1186,8 +1180,10 @@ bool VulkanContext::createTextureFromRgba(const std::uint8_t* pixels,
 bool VulkanContext::createDefaultMaterialTextures() {
   constexpr std::array<std::uint8_t,4> white{{255,255,255,255}};
   constexpr std::array<std::uint8_t,4> normal{{128,128,255,255}};
-  if(!createTextureFromRgba(white.data(),1,1,VK_FORMAT_R8G8B8A8_UNORM,defaultWhiteTexture_)) return false;
-  if(!createTextureFromRgba(normal.data(),1,1,VK_FORMAT_R8G8B8A8_UNORM,defaultNormalTexture_,true)) {
+  if(!createTextureFromRgba(std::span<const std::uint8_t>(white), 1U, 1U,
+                            render::MaterialMipSemantic::LinearData, defaultWhiteTexture_)) return false;
+  if(!createTextureFromRgba(std::span<const std::uint8_t>(normal), 1U, 1U,
+                            render::MaterialMipSemantic::NormalMap, defaultNormalTexture_)) {
     destroyTextureResource(defaultWhiteTexture_); return false;
   }
   return true;
@@ -1204,7 +1200,8 @@ void VulkanContext::destroyTextureResource(TextureResource& texture) {
 }
 
 const VulkanContext::TextureResource& VulkanContext::resolveMaterialTexture(
-    const std::string& authoredPath,bool srgb,const TextureResource& fallback,bool normalMap) {
+    const std::string& authoredPath,render::MaterialMipSemantic semantic,
+    const TextureResource& fallback) {
   if(authoredPath.empty()) return fallback;
   std::filesystem::path authored;
   try { authored=std::filesystem::u8path(authoredPath); }
@@ -1222,14 +1219,16 @@ const VulkanContext::TextureResource& VulkanContext::resolveMaterialTexture(
     }
   }
   if(resolved.empty()) {
-    const std::string missing=authoredPath+(srgb?"|srgb":(normalMap?"|normal":"|linear"));
+    const std::string missing=authoredPath+"|semantic:"+
+      std::to_string(static_cast<std::uint32_t>(semantic));
     if(failedMaterialTextures_.insert(missing).second)
       std::cerr<<"Material texture not found; using a fallback: "<<authoredPath<<'\n';
     return fallback;
   }
   error.clear(); const auto canonical=std::filesystem::weakly_canonical(resolved,error);
   if(!error) resolved=canonical;
-  const std::string key=resolved.generic_string()+(srgb?"|srgb":(normalMap?"|normal":"|linear"));
+  const std::string key=resolved.generic_string()+"|semantic:"+
+    std::to_string(static_cast<std::uint32_t>(semantic));
   const auto existing=materialTextureCache_.find(key);
   if(existing!=materialTextureCache_.end()) return existing->second;
 
@@ -1240,8 +1239,8 @@ const VulkanContext::TextureResource& VulkanContext::resolveMaterialTexture(
     return fallback;
   }
   TextureResource texture;
-  const VkFormat format=srgb?VK_FORMAT_R8G8B8A8_SRGB:VK_FORMAT_R8G8B8A8_UNORM;
-  if(!createTextureFromRgba(pixels.data(),width,height,format,texture,normalMap)) {
+  if(!createTextureFromRgba(std::span<const std::uint8_t>(pixels),width,height,
+                            semantic,texture)) {
     if(failedMaterialTextures_.insert(key).second)
       std::cerr<<"Texture upload failed; using a fallback: "<<resolved.string()<<'\n';
     return fallback;
@@ -1643,11 +1642,16 @@ bool VulkanContext::updateDrawTextureDescriptors(const RenderInstance& instance,
   const auto found=drawUniformResources_.find(instance.entityId);
   if(found==drawUniformResources_.end()||frameIndex>=kFramesInFlight) return false;
   const std::array<const TextureResource*,9> textures{{
-    &resolveMaterialTexture(instance.material.baseColorTexture,true,defaultWhiteTexture_),
-    &resolveMaterialTexture(instance.material.normalTexture,false,defaultNormalTexture_,true),
-    &resolveMaterialTexture(instance.material.metallicRoughnessTexture,false,defaultWhiteTexture_),
-    &resolveMaterialTexture(instance.material.occlusionTexture,false,defaultWhiteTexture_),
-    &resolveMaterialTexture(instance.material.emissiveTexture,true,defaultWhiteTexture_),
+    &resolveMaterialTexture(instance.material.baseColorTexture,
+      render::MaterialMipSemantic::SrgbColor,defaultWhiteTexture_),
+    &resolveMaterialTexture(instance.material.normalTexture,
+      render::MaterialMipSemantic::NormalMap,defaultNormalTexture_),
+    &resolveMaterialTexture(instance.material.metallicRoughnessTexture,
+      render::MaterialMipSemantic::MetallicRoughness,defaultWhiteTexture_),
+    &resolveMaterialTexture(instance.material.occlusionTexture,
+      render::MaterialMipSemantic::LinearData,defaultWhiteTexture_),
+    &resolveMaterialTexture(instance.material.emissiveTexture,
+      render::MaterialMipSemantic::SrgbColor,defaultWhiteTexture_),
     &environmentMap_, &irradianceMap_, &prefilteredEnvironmentMap_, &brdfIntegrationLut_
   }};
   std::array<VkDescriptorImageInfo,9> infos{}; std::array<VkWriteDescriptorSet,9> writes{};
