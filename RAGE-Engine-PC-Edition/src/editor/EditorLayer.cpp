@@ -2430,18 +2430,23 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
           std::size_t added = 0;
           std::size_t modified = 0;
           std::size_t removed = 0;
+          std::size_t moved = 0;
           for (const auto& change : assetDatabaseChanges_) {
             switch (change.kind) {
               case AssetDatabaseChangeKind::Added: ++added; break;
               case AssetDatabaseChangeKind::Modified: ++modified; break;
               case AssetDatabaseChangeKind::Removed: ++removed; break;
+              case AssetDatabaseChangeKind::Moved: ++moved; break;
             }
           }
           statusMessage_ = "Asset database updated: " +
             std::to_string(assetDatabase_.entries().size()) + " indexed, " +
             std::to_string(added) + " added, " +
             std::to_string(modified) + " modified, " +
-            std::to_string(removed) + " removed.";
+            std::to_string(removed) + " removed, " +
+            std::to_string(moved) + " moved. Dependencies: " +
+            std::to_string(assetDatabase_.dependencies().size()) + " links, " +
+            std::to_string(assetDatabase_.dependencyIssues().size()) + " warnings.";
         } else {
           statusMessage_ = "Asset scan completed, but the database could not be saved: " +
             databaseError;
@@ -2449,8 +2454,10 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
       }
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("INDEXED: %zu  |  CHANGES: %zu",
-                        assetDatabase_.entries().size(), assetDatabaseChanges_.size());
+    ImGui::TextDisabled("INDEXED: %zu  |  CHANGES: %zu  |  DEPENDENCIES: %zu  |  WARNINGS: %zu",
+                        assetDatabase_.entries().size(), assetDatabaseChanges_.size(),
+                        assetDatabase_.dependencies().size(),
+                        assetDatabase_.dependencyIssues().size());
 
     if (!assetDatabaseChanges_.empty()) {
       if (ImGui::BeginChild("AssetDatabaseChanges", {0.0F, 88.0F}, true)) {
@@ -2461,12 +2468,36 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
           const char* kind = "MODIFIED";
           if (change.kind == AssetDatabaseChangeKind::Added) kind = "ADDED";
           else if (change.kind == AssetDatabaseChangeKind::Removed) kind = "REMOVED";
+          else if (change.kind == AssetDatabaseChangeKind::Moved) kind = "MOVED";
           const auto relative = change.relativePath.generic_string();
-          ImGui::Text("%-8s  %s", kind, relative.c_str());
+          if (change.kind == AssetDatabaseChangeKind::Moved) {
+            const auto previous = change.previousPath.generic_string();
+            ImGui::Text("%-8s  %s  <-  %s", kind, relative.c_str(), previous.c_str());
+          } else {
+            ImGui::Text("%-8s  %s", kind, relative.c_str());
+          }
         }
         if (assetDatabaseChanges_.size() > visibleCount) {
           ImGui::TextDisabled("... and %zu more changes",
             assetDatabaseChanges_.size() - visibleCount);
+        }
+      }
+      ImGui::EndChild();
+    }
+
+    if (!assetDatabase_.dependencyIssues().empty()) {
+      if (ImGui::BeginChild("AssetDatabaseDependencyWarnings", {0.0F, 72.0F}, true)) {
+        const std::size_t visibleCount = std::min<std::size_t>(
+          assetDatabase_.dependencyIssues().size(), 4U);
+        for (std::size_t index = 0; index < visibleCount; ++index) {
+          const auto& issue = assetDatabase_.dependencyIssues()[index];
+          const auto pathText = issue.assetPath.generic_string();
+          ImGui::TextColored({1.0F, 0.62F, 0.32F, 1.0F}, "%s", pathText.c_str());
+          ImGui::TextWrapped("%s", issue.message.c_str());
+        }
+        if (assetDatabase_.dependencyIssues().size() > visibleCount) {
+          ImGui::TextDisabled("... and %zu more dependency warnings",
+            assetDatabase_.dependencyIssues().size() - visibleCount);
         }
       }
       ImGui::EndChild();
