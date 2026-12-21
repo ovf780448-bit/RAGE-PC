@@ -5,6 +5,7 @@
 #include "render/CloudSettings.hpp"
 #include "render/ShadowSettings.hpp"
 #include "render/ScreenSpaceSettings.hpp"
+#include "render/MaterialTextureMipmaps.hpp"
 #include "scene/Scene.hpp"
 #include <array>
 #include <cstdint>
@@ -75,10 +76,12 @@ private:
                        std::uint32_t height,std::uint32_t layers,std::uint32_t mipLevels,
                        bool cube,TextureResource& texture);
  void destroyIblTextures();
- bool createTextureFromRgba(const std::uint8_t* pixels,std::uint32_t width,std::uint32_t height,
-                            VkFormat format,TextureResource& texture,bool normalMap=false);
- const TextureResource& resolveMaterialTexture(const std::string& path,bool srgb,
-                                                const TextureResource& fallback,bool normalMap=false);
+ bool createTextureFromRgba(std::span<const std::uint8_t> pixels,std::uint32_t width,
+                            std::uint32_t height,render::MaterialMipSemantic semantic,
+                            TextureResource& texture);
+ const TextureResource& resolveMaterialTexture(
+   const std::string& path,render::MaterialMipSemantic semantic,
+   const TextureResource& fallback);
  void destroyTextureResource(TextureResource& texture);
  void destroyMaterialTextures();
  void destroyDrawUniformResources(std::uint64_t entityId);void destroyAllDrawUniformResources();
