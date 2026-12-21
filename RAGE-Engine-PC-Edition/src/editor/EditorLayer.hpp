@@ -41,7 +41,7 @@ public:
     if (environmentHdrPath_.empty()) return {};
     try {
       const auto authored = std::filesystem::u8path(environmentHdrPath_);
-      if (authored.is_absolute() || activeProjectPath_.empty()) return authored;
+      if (authored.is_absolute() || !projectLoaded_ || activeProjectPath_.empty()) return authored;
       return (activeProjectPath_ / authored).lexically_normal();
     } catch (const std::exception&) {
       return {};
