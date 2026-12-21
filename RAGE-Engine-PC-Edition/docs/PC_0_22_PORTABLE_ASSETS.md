@@ -1,4 +1,4 @@
-# RAGE PC 0.22 — Portable Assets and Pipeline Reliability
+# RAGE PC 0.22.1 — Portable Assets and Pipeline Reliability
 
 ## Starting point
 
@@ -18,7 +18,15 @@ FBX, glTF/GLB, USD, OBJ, DAE, X3D or the built-in VRML97 reader.
 - Validate package manifests, reject duplicate or traversal paths, and detect missing, truncated or modified files.
 - Keep the existing single-file cooker API intact.
 
+- Expose structured validation findings through \`AssetPackageValidationReport\`.
+- Classify package drift into missing files, modified files and unlisted leftovers without stopping at the first file-level issue.
+- Keep \`validatePackage\` as a backwards-compatible boolean API, implemented through the new inspection path.
+- Verify the diagnostics with a regression test that edits, removes and adds package files, then confirms that re-cooking clears the drift.
+
+
 The checksum is intended to detect accidental changes or corruption. FNV-1a is not a cryptographic authenticity or tamper-proofing mechanism.
+
+`AssetCooker::inspectPackage` returns all file-level findings in one report. The `valid` flag is false whenever the manifest cannot be read, a listed file is missing or changed, or an unlisted file remains in the package. This diagnostic API is the foundation for future editor reimport prompts and Asset Database change tracking.
 
 ### Diagnostic logging integration
 
