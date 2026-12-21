@@ -2401,6 +2401,79 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
     ? std::filesystem::path("Assets")
     : activeProjectPath_ / "Assets";
   const auto folder = projectAssets / folders[activeAssetTab_];
+
+  if (!activeProjectPath_.empty()) {
+    const auto databaseFile = activeProjectPath_ / ".rage" / "asset-database.json";
+    if (assetDatabaseFile_ != databaseFile) {
+      assetDatabase_ = AssetDatabase{};
+      assetDatabaseChanges_.clear();
+      assetDatabaseFile_ = databaseFile;
+      std::error_code databaseError;
+      if (std::filesystem::exists(databaseFile, databaseError) && !databaseError) {
+        std::string loadError;
+        if (!assetDatabase_.load(databaseFile, &loadError)) {
+          statusMessage_ = "Asset database could not be loaded: " + loadError;
+        }
+      } else if (databaseError) {
+        statusMessage_ = "Asset database could not be inspected: " + databaseError.message();
+      }
+    }
+
+    if (ImGui::Button("SCAN ASSET DATABASE", {178.0F, 27.0F})) {
+      std::vector<AssetDatabaseChange> changes;
+      std::string databaseError;
+      if (!assetDatabase_.refresh(projectAssets, changes, &databaseError)) {
+        statusMessage_ = "Asset database scan failed: " + databaseError;
+      } else {
+        assetDatabaseChanges_ = std::move(changes);
+        if (assetDatabase_.save(assetDatabaseFile_, &databaseError)) {
+          std::size_t added = 0;
+          std::size_t modified = 0;
+          std::size_t removed = 0;
+          for (const auto& change : assetDatabaseChanges_) {
+            switch (change.kind) {
+              case AssetDatabaseChangeKind::Added: ++added; break;
+              case AssetDatabaseChangeKind::Modified: ++modified; break;
+              case AssetDatabaseChangeKind::Removed: ++removed; break;
+            }
+          }
+          statusMessage_ = "Asset database updated: " +
+            std::to_string(assetDatabase_.entries().size()) + " indexed, " +
+            std::to_string(added) + " added, " +
+            std::to_string(modified) + " modified, " +
+            std::to_string(removed) + " removed.";
+        } else {
+          statusMessage_ = "Asset scan completed, but the database could not be saved: " +
+            databaseError;
+        }
+      }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("INDEXED: %zu  |  CHANGES: %zu",
+                        assetDatabase_.entries().size(), assetDatabaseChanges_.size());
+
+    if (!assetDatabaseChanges_.empty()) {
+      if (ImGui::BeginChild("AssetDatabaseChanges", {0.0F, 88.0F}, true)) {
+        const std::size_t visibleCount = std::min<std::size_t>(
+          assetDatabaseChanges_.size(), 8U);
+        for (std::size_t index = 0; index < visibleCount; ++index) {
+          const auto& change = assetDatabaseChanges_[index];
+          const char* kind = "MODIFIED";
+          if (change.kind == AssetDatabaseChangeKind::Added) kind = "ADDED";
+          else if (change.kind == AssetDatabaseChangeKind::Removed) kind = "REMOVED";
+          const auto relative = change.relativePath.generic_string();
+          ImGui::Text("%-8s  %s", kind, relative.c_str());
+        }
+        if (assetDatabaseChanges_.size() > visibleCount) {
+          ImGui::TextDisabled("... and %zu more changes",
+            assetDatabaseChanges_.size() - visibleCount);
+        }
+      }
+      ImGui::EndChild();
+    }
+    ImGui::Separator();
+  }
+
   if (activeAssetTab_ == 4) {
     if (ImGui::Button("IMPORT HDR", {112.0F, 27.0F})) {
       const auto selectedFile = chooseEnvironmentHdrFile();
