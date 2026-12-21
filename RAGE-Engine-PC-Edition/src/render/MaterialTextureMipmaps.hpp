@@ -9,6 +9,7 @@
 #include <new>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rage::render {
@@ -71,17 +72,21 @@ struct Rgba8MipChain {
     std::lround(encoded * 255.0F), 0L, 255L));
 }
 
-[[nodiscard]] inline bool buildRgba8MipChain(
+namespace detail {
+
+[[nodiscard]] inline bool buildRgba8MipChainFromBase(
     std::span<const std::uint8_t> basePixels,
+    std::vector<std::uint8_t>* ownedBasePixels,
     std::uint32_t width,
     std::uint32_t height,
     MaterialMipSemantic semantic,
     Rgba8MipChain& output,
-    std::string* error = nullptr) {
+    std::string* error) {
   constexpr std::uint64_t kMaximumMipBytes = 512ULL * 1024ULL * 1024ULL;
   output = {};
 
-  const auto fail = [error](const char* message) {
+  const auto fail = [error, &output](const char* message) {
+    output = {};
     if (error) *error = message;
     return false;
   };
@@ -120,9 +125,15 @@ struct Rgba8MipChain {
   }
 
   try {
+    // The Vulkan import path transfers ownership of decoded pixels into this
+    // chain, avoiding a second full-size copy of the base mip.
+    if (ownedBasePixels != nullptr) {
+      output.pixels = std::move(*ownedBasePixels);
+    } else {
+      output.pixels.assign(basePixels.begin(), basePixels.end());
+    }
     output.pixels.reserve(static_cast<std::size_t>(totalBytes));
     output.levels.reserve(rgba8MipLevelCount(width, height));
-    output.pixels.insert(output.pixels.end(), basePixels.begin(), basePixels.end());
     output.levels.push_back({width, height, 0U, static_cast<std::size_t>(baseBytes)});
 
     std::uint32_t sourceWidth = width;
@@ -228,11 +239,37 @@ struct Rgba8MipChain {
     }
   } catch (const std::bad_alloc&) {
     output = {};
-    return fail("Not enough memory to generate the texture mip chain.");
+    if (error) *error = "Not enough memory to generate the texture mip chain.";
+    return false;
   }
 
   if (error) error->clear();
   return true;
+}
+
+} // namespace detail
+
+[[nodiscard]] inline bool buildRgba8MipChain(
+    std::span<const std::uint8_t> basePixels,
+    std::uint32_t width,
+    std::uint32_t height,
+    MaterialMipSemantic semantic,
+    Rgba8MipChain& output,
+    std::string* error = nullptr) {
+  return detail::buildRgba8MipChainFromBase(
+    basePixels, nullptr, width, height, semantic, output, error);
+}
+
+[[nodiscard]] inline bool buildRgba8MipChain(
+    std::vector<std::uint8_t>&& basePixels,
+    std::uint32_t width,
+    std::uint32_t height,
+    MaterialMipSemantic semantic,
+    Rgba8MipChain& output,
+    std::string* error = nullptr) {
+  const std::span<const std::uint8_t> baseView(basePixels);
+  return detail::buildRgba8MipChainFromBase(
+    baseView, &basePixels, width, height, semantic, output, error);
 }
 
 } // namespace rage::render
