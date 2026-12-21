@@ -86,12 +86,18 @@ int main() {
     require(secondRestore.entries().size() == 2U,
             "Refreshed database must contain only the remaining assets.");
 
-    // A case-insensitive path collision cannot be represented safely by the
-    // Windows-first editor and must not replace the last known-good snapshot.
+    // Case-sensitive filesystems can represent a collision that Windows
+    // itself cannot create. On Windows, use an invalid root to verify that a
+    // failed scan still preserves the last known-good snapshot.
+#if !defined(_WIN32)
     writeText(assets / "Scripts" / "ROTATE.lua", "case-collision");
     require(!secondRestore.refresh(assets, changes, &error),
             "Case-colliding paths must be rejected for the Windows target.");
-    require(!error.empty(), "Case-collision failure must provide a diagnostic.");
+#else
+    require(!secondRestore.refresh(root / "MissingAssets", changes, &error),
+            "A missing asset root must be rejected.");
+#endif
+    require(!error.empty(), "Failed scan must provide a diagnostic.");
     require(secondRestore.entries().size() == 2U,
             "A failed scan must preserve the previous database snapshot.");
     require(changes.empty(), "A failed scan must not return partial change events.");
