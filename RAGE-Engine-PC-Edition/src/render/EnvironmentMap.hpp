@@ -23,6 +23,18 @@ enum class IblQualityPreset : std::uint8_t {
   High = 2
 };
 
+[[nodiscard]] inline IblQualityPreset sanitizeIblQualityPreset(
+    IblQualityPreset quality) noexcept {
+  switch (quality) {
+    case IblQualityPreset::Performance:
+    case IblQualityPreset::Balanced:
+    case IblQualityPreset::High:
+      return quality;
+    default:
+      return IblQualityPreset::Balanced;
+  }
+}
+
 struct IblGenerationSettings {
   std::uint32_t environmentSize{128};
   std::uint32_t irradianceSize{16};
