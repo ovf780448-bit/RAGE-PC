@@ -5,6 +5,7 @@
 #include "render/CloudSettings.hpp"
 #include "render/ShadowSettings.hpp"
 #include "render/ScreenSpaceSettings.hpp"
+#include "render/EnvironmentMap.hpp"
 #include "render/MaterialTextureMipmaps.hpp"
 #include "scene/Scene.hpp"
 #include <array>
