@@ -110,6 +110,6 @@ int main() {
           srgbByteToLinear(128U) < 0.22F,
           "The cached sRGB transfer table must produce the correct linear midpoint.");
 
-  std::cout << "PASS: material mipmaps, sRGB, roughness variance and normal filtering\\n";
+  std::cout << "PASS: material mipmaps, sRGB, roughness variance and normal filtering\n";
   return 0;
 }
