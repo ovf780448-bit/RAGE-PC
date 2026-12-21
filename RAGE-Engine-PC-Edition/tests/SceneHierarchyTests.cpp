@@ -1,0 +1,191 @@
+#include "scene/Scene.hpp"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+
+void require(bool condition, const std::string& message) {
+  if (!condition) throw std::runtime_error(message);
+}
+
+bool near(float a, float b, float tolerance = 0.001F) {
+  return std::abs(a - b) <= tolerance;
+}
+
+void requireNear(const glm::vec3& actual, const glm::vec3& expected,
+                 const std::string& message) {
+  require(near(actual.x, expected.x) && near(actual.y, expected.y) &&
+          near(actual.z, expected.z), message);
+}
+
+void requireNear(const glm::vec4& actual, const glm::vec4& expected,
+                 const std::string& message) {
+  require(near(actual.x, expected.x) && near(actual.y, expected.y) &&
+          near(actual.z, expected.z) && near(actual.w, expected.w), message);
+}
+
+} // namespace
+
+int main() {
+  try {
+    rage::Scene scene;
+
+    auto& parent = scene.createEntity("Parent", rage::EntityKind::Empty);
+    const std::uint64_t parentId = parent.id;
+    parent.transform.position = {10.0F, 2.0F, -4.0F};
+    parent.transform.rotation = {0.0F, 35.0F, 0.0F};
+    parent.transform.scale = {2.0F, 2.0F, 2.0F};
+
+    auto& child = scene.createEntity("Child Mesh", rage::EntityKind::Mesh);
+    require(child.meshRenderer.has_value(), "Mesh entities must receive a Mesh Renderer component.");
+    require(child.material.has_value(), "Mesh entities must receive a Material component.");
+
+    child.transform.position = {1.0F, 0.5F, -2.0F};
+    const std::uint64_t childId = child.id;
+    const glm::vec3 worldBeforeParenting = scene.worldPosition(childId);
+
+    require(scene.setParent(childId, parentId, true), "Parent assignment should succeed.");
+    require(scene.findEntity(childId)->parentId == parentId,
+            "Child should store the parent entity ID.");
+    requireNear(scene.worldPosition(childId), worldBeforeParenting,
+                "Reparenting must preserve world position.");
+
+    scene.findEntity(parentId)->transform.position += glm::vec3(3.0F, 0.0F, 0.0F);
+    const glm::vec3 worldAfterParentMove = scene.worldPosition(childId);
+    require(!near(worldAfterParentMove.x, worldBeforeParenting.x),
+            "Moving the parent must move the child in world space.");
+
+    require(!scene.setParent(parentId, childId, true),
+            "Parenting an entity to its descendant must be rejected.");
+    require(!scene.setParent(childId, childId, true),
+            "Parenting an entity to itself must be rejected.");
+
+    require(scene.setParent(childId, 0, true), "Unparenting should succeed.");
+    requireNear(scene.worldPosition(childId), worldAfterParentMove,
+                "Unparenting must preserve world position.");
+
+    // Re-attach and verify that deleting the parent safely promotes its child.
+    require(scene.setParent(childId, parentId, true), "Second parent assignment should succeed.");
+    const glm::vec3 worldBeforeDelete = scene.worldPosition(childId);
+    require(scene.destroyEntity(parentId), "Deleting the parent should succeed.");
+    const rage::Entity* promotedChild = scene.findEntity(childId);
+    require(promotedChild && promotedChild->parentId == 0,
+            "Child should become a root after deleting its only parent.");
+    requireNear(scene.worldPosition(childId), worldBeforeDelete,
+                "Deleting a parent must preserve the child's world transform.");
+
+    // OBJ UVs and tangent basis must survive import and be usable for normal mapping.
+    const auto objPath = std::filesystem::temp_directory_path() / "rage_obj_uv_tangent_test.obj";
+    {
+      std::ofstream obj(objPath);
+      obj << "v 0 0 0\n" << "v 1 0 0\n" << "v 0 1 0\n"
+             "vt 0 0\n" << "vt 1 0\n" << "vt 0 1\n"
+             "vn 0 0 1\n" << "f 1/1/1 2/2/1 3/3/1\n";
+      require(static_cast<bool>(obj), "Could not create OBJ UV/tangent test fixture.");
+    }
+    rage::Scene importScene;
+    std::string importError;
+    require(importScene.importObj(objPath, &importError), "OBJ UV/tangent import failed: " + importError);
+    const auto importedInstances = importScene.renderInstances();
+    require(importedInstances.size() == 1 && importedInstances[0].mesh,
+            "OBJ import should produce one mesh geometry instance.");
+    const auto& importedVertices = importedInstances[0].mesh->vertices;
+    require(importedVertices.size() == 3, "OBJ UV test should import three triangle vertices.");
+    require(near(importedVertices[0].texCoord.y, 1.0F) &&
+            near(importedVertices[1].texCoord.x, 1.0F),
+            "OBJ texture coordinates should be loaded and converted to the engine image origin.");
+    require(near(importedVertices[0].tangent.x, 1.0F) &&
+            std::abs(glm::length(glm::vec3(importedVertices[0].tangent)) - 1.0F) < 0.001F,
+            "OBJ importer should generate a normalized tangent basis.");
+    std::filesystem::remove(objPath);
+
+    // Invalid face position indices must fail cleanly instead of indexing outside the position array.
+    const auto invalidObjPath = std::filesystem::temp_directory_path() / "rage_obj_invalid_position_test.obj";
+    {
+      std::ofstream obj(invalidObjPath);
+      obj << "v 0 0 0\n" << "v 1 0 0\n" << "v 0 1 0\n"
+             "vt 0 0\n" << "vn 0 0 1\n"
+             "f /1/1 2/1/1 3/1/1\n";
+    }
+    rage::Scene invalidImportScene;
+    importError.clear();
+    require(!invalidImportScene.importObj(invalidObjPath, &importError) && !importError.empty(),
+            "Malformed OBJ without a position index must return a diagnostic error.");
+    std::filesystem::remove(invalidObjPath);
+
+    // Verify version-6 scene serialization keeps hierarchy, layered materials and rigid-body data.
+    auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
+    const std::uint64_t secondParentId = secondParent.id;
+    secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
+    auto& materialChild = scene.createEntity("Material Child", rage::EntityKind::Mesh);
+    materialChild.material->shadingModel = rage::ShadingModel::Toon;
+    materialChild.material->metallic = 0.63F;
+    materialChild.material->roughness = 0.27F;
+    materialChild.material->baseColor = {0.4F, 0.5F, 0.6F, 1.0F};
+    materialChild.material->clearcoat = 0.72F;
+    materialChild.material->clearcoatRoughness = 0.18F;
+    materialChild.material->wetness = 0.45F;
+    materialChild.material->dustAmount = 0.23F;
+    const std::uint64_t materialChildId = materialChild.id;
+    materialChild.rigidBody.emplace();
+    materialChild.rigidBody->mass = 2.5F;
+    materialChild.rigidBody->radius = 0.75F;
+    materialChild.rigidBody->restitution = 0.4F;
+    materialChild.rigidBody->velocity = {1.0F, 2.0F, 3.0F};
+    materialChild.rigidBody->dynamic = false;
+    require(scene.setParent(materialChildId, secondParentId, true),
+            "Serialization test parent assignment should succeed.");
+
+    const auto filePath = std::filesystem::temp_directory_path() /
+                          "rage_scene_component_hierarchy_test.ragescene";
+    std::string error;
+    require(scene.save(filePath, &error), "Scene save failed: " + error);
+
+    rage::Scene loaded;
+    error.clear();
+    require(loaded.load(filePath, &error), "Scene load failed: " + error);
+    const rage::Entity* loadedChild = loaded.findEntity(materialChildId);
+    require(loadedChild != nullptr, "Loaded child entity is missing.");
+    require(loadedChild->parentId == secondParentId,
+            "Parent ID must survive scene serialization.");
+    require(loadedChild->meshRenderer.has_value(),
+            "Mesh Renderer component must survive scene serialization.");
+    require(loadedChild->material.has_value(),
+            "Material component must survive scene serialization.");
+    require(loadedChild->material->shadingModel == rage::ShadingModel::Toon,
+            "Material shading model must survive scene serialization.");
+    require(near(loadedChild->material->metallic, 0.63F) &&
+            near(loadedChild->material->roughness, 0.27F),
+            "PBR material values must survive scene serialization.");
+    requireNear(loadedChild->material->baseColor,
+                glm::vec4(0.4F, 0.5F, 0.6F, 1.0F),
+                "Material base color must survive scene serialization.");
+    require(near(loadedChild->material->clearcoat, 0.72F) &&
+            near(loadedChild->material->clearcoatRoughness, 0.18F) &&
+            near(loadedChild->material->wetness, 0.45F) &&
+            near(loadedChild->material->dustAmount, 0.23F),
+            "Layered material and weather-response values must survive scene serialization.");
+    require(loadedChild->rigidBody.has_value(),
+            "Rigid Body component must survive scene serialization.");
+    require(near(loadedChild->rigidBody->mass, 2.5F) &&
+            near(loadedChild->rigidBody->radius, 0.75F) &&
+            near(loadedChild->rigidBody->restitution, 0.4F),
+            "Rigid Body parameters must survive scene serialization.");
+    requireNear(loadedChild->rigidBody->velocity, glm::vec3(1.0F, 2.0F, 3.0F),
+                "Rigid Body velocity must survive scene serialization.");
+    require(!loadedChild->rigidBody->dynamic,
+            "Rigid Body dynamic flag must survive scene serialization.");
+
+    std::filesystem::remove(filePath);
+    std::cout << "RAGE scene hierarchy/component tests passed.\n";
+    return 0;
+  } catch (const std::exception& exception) {
+    std::cerr << "RAGE scene tests failed: " << exception.what() << '\n';
+    return 1;
+  }
+}

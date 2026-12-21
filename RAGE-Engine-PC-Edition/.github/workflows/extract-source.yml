@@ -1,0 +1,38 @@
+name: Extract RAGE PC source archive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "RAGE_Engine_PC_0_16_Graphics_Stability.zip"
+      - "tools/extract_rage_source.py"
+      - ".github/workflows/extract-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract PC source and cloud reference
+        run: python tools/extract_rage_source.py
+
+      - name: Commit extracted source
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No extraction changes to commit."
+          else
+            git commit -m "Extract RAGE PC 0.16 source and stage cloud references"
+            git push
+          fi

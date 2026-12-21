@@ -1,0 +1,12 @@
+/out/
+/build/
+/.vs/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.obj
+*.lib
+*.dll
+*.exe
+*.spv

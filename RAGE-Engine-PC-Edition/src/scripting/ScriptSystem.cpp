@@ -1,0 +1,616 @@
+#include "scripting/ScriptSystem.hpp"
+#include "scene/Scene.hpp"
+
+extern "C" {
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+}
+
+#include <algorithm>
+#include <cstdlib>
+#include <exception>
+#include <iostream>
+#include <utility>
+
+namespace rage {
+struct ScriptSystem::LuaContext {
+  Scene* scene{nullptr};
+  std::uint64_t entityId{0};
+  float deltaSeconds{0.0F};
+  std::size_t allocatedBytes{0};
+  std::size_t memoryLimitBytes{16U * 1024U * 1024U};
+};
+
+ScriptSystem::Entry::Entry() = default;
+ScriptSystem::Entry::~Entry() = default;
+ScriptSystem::Entry::Entry(Entry&&) noexcept = default;
+ScriptSystem::Entry& ScriptSystem::Entry::operator=(Entry&&) noexcept = default;
+
+namespace {
+constexpr int kLuaInstructionBudget = 100000;
+char kLuaContextRegistryKey = 0;
+
+void* luaMemoryAllocator(void* userData, void* pointer,
+                          std::size_t oldSize, std::size_t newSize) {
+  auto* context = static_cast<ScriptSystem::LuaContext*>(userData);
+  if (!context) return nullptr;
+  const std::size_t accountedOld = pointer ? oldSize : 0U;
+  if (newSize == 0U) {
+    if (pointer) {
+      std::free(pointer);
+      context->allocatedBytes -= std::min(context->allocatedBytes, accountedOld);
+    }
+    return nullptr;
+  }
+  const std::size_t current = context->allocatedBytes -
+    std::min(context->allocatedBytes, accountedOld);
+  if (newSize > context->memoryLimitBytes ||
+      current > context->memoryLimitBytes - newSize) return nullptr;
+  void* resized = std::realloc(pointer, newSize);
+  if (!resized) return nullptr;
+  context->allocatedBytes = current + newSize;
+  return resized;
+}
+
+ScriptSystem::LuaContext* contextFor(lua_State* state) {
+  lua_pushlightuserdata(state, &kLuaContextRegistryKey);
+  lua_rawget(state, LUA_REGISTRYINDEX);
+  auto* context = static_cast<ScriptSystem::LuaContext*>(lua_touserdata(state, -1));
+  lua_pop(state, 1);
+  return context;
+}
+
+int luaEntityGetPosition(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  lua_pushnumber(state, entity->transform.position.x);
+  lua_pushnumber(state, entity->transform.position.y);
+  lua_pushnumber(state, entity->transform.position.z);
+  return 3;
+}
+
+int luaEntitySetPosition(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  const glm::vec3 position{
+    static_cast<float>(luaL_checknumber(state, 1)),
+    static_cast<float>(luaL_checknumber(state, 2)),
+    static_cast<float>(luaL_checknumber(state, 3))
+  };
+  entity->transform.position = position;
+  return 0;
+}
+
+int luaEntityTranslate(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  entity->transform.position += glm::vec3{
+    static_cast<float>(luaL_checknumber(state, 1)),
+    static_cast<float>(luaL_checknumber(state, 2)),
+    static_cast<float>(luaL_checknumber(state, 3))
+  };
+  return 0;
+}
+
+int luaEntityGetRotation(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  lua_pushnumber(state, entity->transform.rotation.x);
+  lua_pushnumber(state, entity->transform.rotation.y);
+  lua_pushnumber(state, entity->transform.rotation.z);
+  return 3;
+}
+
+int luaEntitySetRotation(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  entity->transform.rotation = {
+    static_cast<float>(luaL_checknumber(state, 1)),
+    static_cast<float>(luaL_checknumber(state, 2)),
+    static_cast<float>(luaL_checknumber(state, 3))
+  };
+  return 0;
+}
+
+int luaEntitySetScale(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  entity->transform.scale = glm::max(glm::vec3{
+    static_cast<float>(luaL_checknumber(state, 1)),
+    static_cast<float>(luaL_checknumber(state, 2)),
+    static_cast<float>(luaL_checknumber(state, 3))
+  }, glm::vec3(0.001F));
+  return 0;
+}
+
+int luaEntityGetScale(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  lua_pushnumber(state, entity->transform.scale.x);
+  lua_pushnumber(state, entity->transform.scale.y);
+  lua_pushnumber(state, entity->transform.scale.z);
+  return 3;
+}
+
+int luaEntitySetVisible(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  entity->visible = lua_toboolean(state, 1) != 0;
+  return 0;
+}
+
+int luaEntityGetVisible(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  lua_pushboolean(state, entity->visible);
+  return 1;
+}
+
+int luaEntitySetName(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  std::size_t length = 0;
+  const char* name = luaL_checklstring(state, 1, &length);
+  if (length == 0 || length > 256U) return luaL_error(state, "Entity name must contain 1 to 256 bytes.");
+  entity->name.assign(name, length);
+  return 0;
+}
+
+int luaEntityGetVelocity(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity || !entity->rigidBody)
+    return luaL_error(state, "This entity needs a Rigidbody component to read velocity.");
+  lua_pushnumber(state, entity->rigidBody->velocity.x);
+  lua_pushnumber(state, entity->rigidBody->velocity.y);
+  lua_pushnumber(state, entity->rigidBody->velocity.z);
+  return 3;
+}
+
+int luaEntitySetVelocity(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity || !entity->rigidBody)
+    return luaL_error(state, "This entity needs a Rigidbody component to set velocity.");
+  entity->rigidBody->velocity = {
+    static_cast<float>(luaL_checknumber(state, 1)),
+    static_cast<float>(luaL_checknumber(state, 2)),
+    static_cast<float>(luaL_checknumber(state, 3))
+  };
+  return 0;
+}
+
+int luaEntityApplyImpulse(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity || !entity->rigidBody)
+    return luaL_error(state, "This entity needs a Rigidbody component to receive impulses.");
+  const glm::vec3 impulse{
+    static_cast<float>(luaL_checknumber(state, 1)),
+    static_cast<float>(luaL_checknumber(state, 2)),
+    static_cast<float>(luaL_checknumber(state, 3))
+  };
+  if (entity->rigidBody->dynamic) {
+    const float inverseMass = 1.0F / std::max(entity->rigidBody->mass, 0.001F);
+    entity->rigidBody->velocity += impulse * inverseMass;
+  }
+  return 0;
+}
+
+int luaSceneFindByName(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  std::size_t length = 0;
+  const char* name = luaL_checklstring(state, 1, &length);
+  for (const auto& entity : context->scene->entities()) {
+    if (entity.name.size() == length &&
+        std::equal(entity.name.begin(), entity.name.end(), name)) {
+      lua_pushinteger(state, static_cast<lua_Integer>(entity.id));
+      return 1;
+    }
+  }
+  lua_pushnil(state);
+  return 1;
+}
+
+int luaSceneExists(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const auto id = static_cast<std::uint64_t>(luaL_checkinteger(state, 1));
+  lua_pushboolean(state, context->scene->findEntity(id) != nullptr);
+  return 1;
+}
+
+int luaMathClamp(lua_State* state) {
+  const float value = static_cast<float>(luaL_checknumber(state, 1));
+  const float minimum = static_cast<float>(luaL_checknumber(state, 2));
+  const float maximum = static_cast<float>(luaL_checknumber(state, 3));
+  if (minimum > maximum) return luaL_error(state, "rage.math.clamp minimum must not exceed maximum.");
+  lua_pushnumber(state, std::clamp(value, minimum, maximum));
+  return 1;
+}
+
+int luaEntityGetName(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const Entity* entity = context->scene->findEntity(context->entityId);
+  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  lua_pushlstring(state, entity->name.data(), entity->name.size());
+  return 1;
+}
+
+int luaGetDeltaTime(lua_State* state) {
+  auto* context = contextFor(state);
+  lua_pushnumber(state, context ? context->deltaSeconds : 0.0F);
+  return 1;
+}
+
+int luaRageLog(lua_State* state) {
+  std::size_t length = 0;
+  const char* message = luaL_tolstring(state, 1, &length);
+  const auto* context = contextFor(state);
+  std::cout << "[RAGE Lua";
+  if (context) std::cout << " entity " << context->entityId;
+  std::cout << "] " << std::string(message ? message : "", length) << '\n';
+  lua_pop(state, 1);
+  return 0;
+}
+
+void luaInstructionLimit(lua_State* state, lua_Debug*) {
+  luaL_error(state, "RAGE Lua instruction budget exceeded (%d instructions).",
+             kLuaInstructionBudget);
+}
+
+void registerRageApi(lua_State* state, ScriptSystem::LuaContext* context) {
+  lua_pushlightuserdata(state, &kLuaContextRegistryKey);
+  lua_pushlightuserdata(state, context);
+  lua_rawset(state, LUA_REGISTRYINDEX);
+
+  lua_newtable(state);
+  lua_pushcfunction(state, luaGetDeltaTime);
+  lua_setfield(state, -2, "delta_time");
+  lua_pushcfunction(state, luaRageLog);
+  lua_setfield(state, -2, "log");
+
+  lua_newtable(state);
+  lua_pushcfunction(state, luaEntityGetPosition);
+  lua_setfield(state, -2, "get_position");
+  lua_pushcfunction(state, luaEntitySetPosition);
+  lua_setfield(state, -2, "set_position");
+  lua_pushcfunction(state, luaEntityTranslate);
+  lua_setfield(state, -2, "translate");
+  lua_pushcfunction(state, luaEntityGetRotation);
+  lua_setfield(state, -2, "get_rotation");
+  lua_pushcfunction(state, luaEntitySetRotation);
+  lua_setfield(state, -2, "set_rotation");
+  lua_pushcfunction(state, luaEntitySetScale);
+  lua_setfield(state, -2, "set_scale");
+  lua_pushcfunction(state, luaEntityGetName);
+  lua_setfield(state, -2, "get_name");
+  lua_pushcfunction(state, luaEntityGetScale);
+  lua_setfield(state, -2, "get_scale");
+  lua_pushcfunction(state, luaEntitySetVisible);
+  lua_setfield(state, -2, "set_visible");
+  lua_pushcfunction(state, luaEntityGetVisible);
+  lua_setfield(state, -2, "get_visible");
+  lua_pushcfunction(state, luaEntitySetName);
+  lua_setfield(state, -2, "set_name");
+  lua_pushcfunction(state, luaEntityGetVelocity);
+  lua_setfield(state, -2, "get_velocity");
+  lua_pushcfunction(state, luaEntitySetVelocity);
+  lua_setfield(state, -2, "set_velocity");
+  lua_pushcfunction(state, luaEntityApplyImpulse);
+  lua_setfield(state, -2, "apply_impulse");
+  lua_setfield(state, -2, "entity");
+
+  lua_newtable(state);
+  lua_pushcfunction(state, luaSceneFindByName);
+  lua_setfield(state, -2, "find_by_name");
+  lua_pushcfunction(state, luaSceneExists);
+  lua_setfield(state, -2, "exists");
+  lua_setfield(state, -2, "scene");
+
+  lua_newtable(state);
+  lua_pushcfunction(state, luaMathClamp);
+  lua_setfield(state, -2, "clamp");
+  lua_setfield(state, -2, "math");
+
+  lua_setglobal(state, "rage");
+}
+
+void restrictLuaLibraries(lua_State* state) {
+  luaL_openlibs(state);
+  for (const char* name : {"io", "os", "package", "debug", "coroutine"}) {
+    lua_pushnil(state);
+    lua_setglobal(state, name);
+  }
+  for (const char* name : {"dofile", "loadfile", "load", "require", "collectgarbage"}) {
+    lua_pushnil(state);
+    lua_setglobal(state, name);
+  }
+}
+}
+
+ScriptSystem::~ScriptSystem() {
+  for (auto& [entityId, entry] : scripts_) {
+    (void)entityId;
+    if (entry.lua && entry.context) executeLuaCallback(entry, "on_destroy", 0.0F, entry.context->scene);
+    closeLua(entry);
+    if (entry.native) {
+      try { entry.native->onDestroy(); } catch (...) {}
+    }
+  }
+}
+
+void ScriptSystem::setError(Entry& entry, std::string error) {
+  entry.status.enabled = false;
+  entry.status.running = false;
+  entry.status.lastError = std::move(error);
+}
+
+void ScriptSystem::closeLua(Entry& entry) noexcept {
+  if (entry.lua) lua_close(entry.lua);
+  entry.lua = nullptr;
+  entry.context.reset();
+}
+
+bool ScriptSystem::attach(std::uint64_t entityId, std::string name,
+                          std::unique_ptr<NativeScript> script) {
+  if (entityId == 0 || !script || scripts_.contains(entityId)) return false;
+  Entry entry;
+  entry.status.entityId = entityId;
+  entry.status.name = name.empty() ? "Native Script" : std::move(name);
+  entry.native = std::move(script);
+  try {
+    entry.native->onCreate();
+    entry.status.running = true;
+  } catch (const std::exception& error) {
+    setError(entry, error.what());
+  } catch (...) {
+    setError(entry, "Script onCreate threw an unknown exception.");
+  }
+  scripts_.emplace(entityId, std::move(entry));
+  return true;
+}
+
+bool ScriptSystem::loadLua(std::uint64_t entityId, const std::filesystem::path& path,
+                           Scene& scene, std::string* error) {
+  if (entityId == 0 || !std::filesystem::is_regular_file(path)) {
+    if (error) *error = "Lua script file does not exist.";
+    return false;
+  }
+  Entry candidate;
+  candidate.status.entityId = entityId;
+  candidate.status.name = path.stem().string();
+  candidate.status.assetPath = std::filesystem::absolute(path).lexically_normal().string();
+  candidate.context = std::make_unique<LuaContext>();
+  candidate.context->scene = &scene;
+  candidate.context->entityId = entityId;
+  candidate.lua = lua_newstate(luaMemoryAllocator, candidate.context.get());
+  if (!candidate.lua) {
+    if (error) *error = "Could not allocate a Lua state.";
+    return false;
+  }
+
+  restrictLuaLibraries(candidate.lua);
+  registerRageApi(candidate.lua, candidate.context.get());
+
+  if (luaL_loadfile(candidate.lua, candidate.status.assetPath.c_str()) != LUA_OK) {
+    const char* message = lua_tostring(candidate.lua, -1);
+    if (error) *error = message ? message : "Unknown Lua compile/load error.";
+    closeLua(candidate);
+    return false;
+  }
+  lua_sethook(candidate.lua, luaInstructionLimit, LUA_MASKCOUNT, kLuaInstructionBudget);
+  if (lua_pcall(candidate.lua, 0, 0, 0) != LUA_OK) {
+    const char* message = lua_tostring(candidate.lua, -1);
+    if (error) *error = message ? message : "Unknown Lua initialization error.";
+    closeLua(candidate);
+    return false;
+  }
+  candidate.context->deltaSeconds = 0.0F;
+  if (!executeLuaCallback(candidate, "on_create", 0.0F, &scene)) {
+    if (error) *error = candidate.status.lastError;
+    closeLua(candidate);
+    return false;
+  }
+  candidate.status.running = true;
+  candidate.status.enabled = true;
+  candidate.componentEnabled = true;
+  std::error_code timeError;
+  candidate.lastWriteTime = std::filesystem::last_write_time(path, timeError);
+  candidate.hasTimestamp = !timeError;
+
+  const auto previous = scripts_.find(entityId);
+  if (previous != scripts_.end()) {
+    if (previous->second.lua && previous->second.context)
+      executeLuaCallback(previous->second, "on_destroy", 0.0F, previous->second.context->scene);
+    closeLua(previous->second);
+    if (previous->second.native) {
+      try { previous->second.native->onDestroy(); } catch (...) {}
+    }
+    scripts_.erase(previous);
+  }
+  scripts_.emplace(entityId, std::move(candidate));
+  if (error) error->clear();
+  return true;
+}
+
+bool ScriptSystem::reloadLua(std::uint64_t entityId, Scene& scene, std::string* error) {
+  const auto found = scripts_.find(entityId);
+  if (found == scripts_.end() || found->second.status.assetPath.empty()) {
+    if (error) *error = "Entity has no Lua script to reload.";
+    return false;
+  }
+  const std::filesystem::path path = found->second.status.assetPath;
+  const bool wasEnabled = found->second.componentEnabled;
+  if (!loadLua(entityId, path, scene, error)) return false;
+  if (!wasEnabled) setEnabled(entityId, false);
+  return true;
+}
+
+bool ScriptSystem::setEnabled(std::uint64_t entityId, bool enabled) {
+  const auto found = scripts_.find(entityId);
+  if (found == scripts_.end()) return false;
+  found->second.componentEnabled = enabled;
+  found->second.status.enabled = enabled;
+  if (enabled) found->second.status.lastError.clear();
+  return true;
+}
+
+bool ScriptSystem::detach(std::uint64_t entityId) {
+  const auto found = scripts_.find(entityId);
+  if (found == scripts_.end()) return false;
+  if (found->second.lua && found->second.context)
+    executeLuaCallback(found->second, "on_destroy", 0.0F, found->second.context->scene);
+  closeLua(found->second);
+  if (found->second.native) {
+    try { found->second.native->onDestroy(); } catch (...) {}
+  }
+  scripts_.erase(found);
+  return true;
+}
+
+void ScriptSystem::synchronize(Scene& scene) {
+  std::vector<std::uint64_t> remove;
+  for (const auto& [entityId, entry] : scripts_) {
+    if (!entry.status.assetPath.empty()) {
+      const Entity* entity = scene.findEntity(entityId);
+      if (!entity || !entity->script) remove.push_back(entityId);
+    }
+  }
+  for (const auto id : remove) detach(id);
+
+  for (const auto& entity : scene.entities()) {
+    if (!entity.script || entity.script->assetPath.empty()) continue;
+    const std::filesystem::path path = std::filesystem::u8path(entity.script->assetPath);
+    const auto found = scripts_.find(entity.id);
+    std::error_code timeError;
+    const auto timestamp = std::filesystem::last_write_time(path, timeError);
+    const bool pathChanged = found == scripts_.end() ||
+      found->second.status.assetPath != std::filesystem::absolute(path).lexically_normal().string();
+    const bool changedOnDisk = found != scripts_.end() && !timeError &&
+      found->second.hasTimestamp && timestamp != found->second.lastWriteTime;
+    const bool fileAppeared = found != scripts_.end() && !found->second.hasTimestamp && !timeError;
+    if (pathChanged || changedOnDisk || fileAppeared) {
+      std::string error;
+      if (!loadLua(entity.id, path, scene, &error)) {
+        auto& entry = scripts_[entity.id];
+        entry.status.entityId = entity.id;
+        entry.status.name = path.stem().string();
+        entry.status.assetPath = std::filesystem::absolute(path).lexically_normal().string();
+        entry.componentEnabled = entity.script->enabled;
+        entry.lastWriteTime = timestamp;
+        entry.hasTimestamp = !timeError;
+        setError(entry, error);
+      }
+    }
+    if (const auto current = scripts_.find(entity.id); current != scripts_.end() &&
+        current->second.componentEnabled != entity.script->enabled) {
+      setEnabled(entity.id, entity.script->enabled);
+    }
+  }
+}
+
+bool ScriptSystem::executeLuaCallback(Entry& entry, const char* callback,
+                                      float deltaSeconds, Scene* scene) {
+  if (!entry.lua || !entry.context) return false;
+  entry.context->scene = scene;
+  entry.context->deltaSeconds = std::clamp(deltaSeconds, 0.0F, 0.25F);
+  lua_sethook(entry.lua, luaInstructionLimit, LUA_MASKCOUNT, kLuaInstructionBudget);
+  lua_getglobal(entry.lua, callback);
+  if (lua_isnil(entry.lua, -1)) {
+    lua_pop(entry.lua, 1);
+    lua_sethook(entry.lua, nullptr, 0, 0);
+    return true;
+  }
+  if (!lua_isfunction(entry.lua, -1)) {
+    lua_pop(entry.lua, 1);
+    lua_sethook(entry.lua, nullptr, 0, 0);
+    setError(entry, std::string("Lua callback '") + callback + "' exists but is not a function.");
+    return false;
+  }
+  int argumentCount = 0;
+  if (std::string(callback) == "on_update") {
+    lua_pushnumber(entry.lua, entry.context->deltaSeconds);
+    argumentCount = 1;
+  }
+  if (lua_pcall(entry.lua, argumentCount, 0, 0) != LUA_OK) {
+    const char* message = lua_tostring(entry.lua, -1);
+    setError(entry, message ? message : "Unknown Lua runtime error.");
+    lua_pop(entry.lua, 1);
+    lua_sethook(entry.lua, nullptr, 0, 0);
+    return false;
+  }
+  lua_sethook(entry.lua, nullptr, 0, 0);
+  return true;
+}
+
+void ScriptSystem::update(float deltaSeconds) {
+  const float safeDelta = std::clamp(deltaSeconds, 0.0F, 0.25F);
+  for (auto& [entityId, entry] : scripts_) {
+    (void)entityId;
+    if (!entry.status.enabled || !entry.native) continue;
+    try {
+      entry.native->onUpdate(safeDelta);
+    } catch (const std::exception& error) {
+      setError(entry, error.what());
+    } catch (...) {
+      setError(entry, "Native script onUpdate threw an unknown exception.");
+    }
+  }
+}
+
+void ScriptSystem::update(float deltaSeconds, Scene& scene) {
+  const float safeDelta = std::clamp(deltaSeconds, 0.0F, 0.25F);
+  for (auto& [entityId, entry] : scripts_) {
+    if (!entry.status.enabled) continue;
+    if (entry.native) {
+      try {
+        entry.native->onUpdate(safeDelta);
+      } catch (const std::exception& error) {
+        setError(entry, error.what());
+      } catch (...) {
+        setError(entry, "Native script onUpdate threw an unknown exception.");
+      }
+    } else if (entry.lua) {
+      if (!scene.findEntity(entityId)) continue;
+      executeLuaCallback(entry, "on_update", safeDelta, &scene);
+    }
+  }
+}
+
+bool ScriptSystem::contains(std::uint64_t entityId) const {
+  return scripts_.contains(entityId);
+}
+
+const ScriptStatus* ScriptSystem::status(std::uint64_t entityId) const {
+  const auto found = scripts_.find(entityId);
+  return found == scripts_.end() ? nullptr : &found->second.status;
+}
+
+} // namespace rage

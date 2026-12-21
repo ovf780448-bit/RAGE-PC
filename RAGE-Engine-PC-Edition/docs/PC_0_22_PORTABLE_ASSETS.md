@@ -1,0 +1,71 @@
+# RAGE PC 0.22 — Portable Assets and Pipeline Reliability
+
+## Starting point
+
+RAGE PC 0.21 already contains the Assimp-based model import pipeline documented in
+`PC_0_21_ASSET_PIPELINE_UI_SCRIPTING_CLOUDS.md`. This milestone does not reimplement
+FBX, glTF/GLB, USD, OBJ, DAE, X3D or the built-in VRML97 reader.
+
+## 0.22.0 implementation slice
+
+### Portable asset directory packages
+
+- Copy an entire asset directory while preserving its relative directory layout.
+- Reject unsafe destination paths and source/destination overlap.
+- Reject symbolic links instead of following paths outside the package.
+- Generate `rage-assets.manifest.json` only after all package files have been copied.
+- Record each relative path, byte size and FNV-1a 64-bit checksum.
+- Validate package manifests, reject duplicate or traversal paths, and detect missing, truncated or modified files.
+- Keep the existing single-file cooker API intact.
+
+The checksum is intended to detect accidental changes or corruption. FNV-1a is not a cryptographic authenticity or tamper-proofing mechanism.
+
+### Diagnostic logging integration
+
+- Compile the existing thread-safe Logger into `rage_core`.
+- Add a dedicated CTest target for file creation, severity filtering and concurrent writers.
+- Use runtime checks rather than `assert`, so tests remain active in Release builds.
+
+### CI and handoff
+
+- Run the Windows x64 workflow for pushes to the 0.22 feature branch family as well as main.
+- Keep the existing Vulkan shader compilation, editor build, complete CTest run and build artifact upload.
+- A successful CI run validates compilation and automated tests. Manual Windows/GPU testing is still required for viewport rendering and editor workflows.
+
+## Follow-up work
+
+1. Resolve and package external dependencies discovered during model import, including glTF URI resources, OBJ/MTL references and common texture sidecars.
+2. Make imported asset references project-relative rather than dependent on absolute paths from the source computer.
+3. Add import reports with missing-resource diagnostics and reimport/change detection.
+4. Add an asset database and deterministic cooking for runtime builds.
+
+These follow-ups must preserve backward compatibility with existing `.ragescene` files and keep the current importer behavior intact.
+
+## Model dependency resolver
+
+The resolver scans supported dependency declarations before packaging a model:
+
+- glTF JSON `buffers[].uri` and `images[].uri`, including percent-decoded relative paths. Embedded `data:` URIs are intentionally skipped.
+- OBJ `mtllib` references.
+- MTL texture directives such as `map_Kd`, `map_Ks`, `map_Ke`, `map_Bump`, `bump`, `norm`, `disp`, `decal` and `refl`, including common map options and quoted paths.
+- External material texture paths exposed by Assimp for other supported model formats.
+
+`AssetDependencyResolver::cookModel` stages only the model and discovered project-local dependencies, then uses the existing package cooker to create a manifest. The original project tree is not modified.
+
+The resolver rejects missing dependencies, absolute or remote URIs, symbolic links and path traversal outside the configured asset root. It does not claim complete USD layer traversal or every application-specific FBX sidecar convention. Those formats require dedicated dependency adapters before they can be considered fully portable.
+
+The dedicated `rage_model_asset_dependency_resolution` CTest verifies glTF buffer/image discovery, percent-encoded paths, OBJ-to-MTL-to-texture chains, package validation, missing-resource failure and traversal rejection.
+
+## Project-relative scene references
+
+- New scene saves use serialization version 9.
+- Absolute model, material texture and script paths are stored as explicit `@scene/` paths relative to the scene file.
+- Version 9 loading resolves only the explicit marker, avoiding reinterpretation of older unmarked relative paths.
+- Version 1–8 compatibility remains in place.
+- The model importer test verifies that a project containing an OBJ, MTL and texture can be moved to a different directory and reopened, and that a legacy v8 scene with absolute paths still loads.
+
+## Content Browser import workflow
+
+The Models tab now resolves a selected model before importing it into the scene. A dependency preview lists each discovered local file and its role. If the selected model's dependencies live above or outside its containing folder, the user can choose a broader source root and resolve again.
+
+The **Package + Import** action stages the model and discovered files, cooks them into a unique directory under `Assets/Models`, validates the generated manifest through the existing cooker, and imports the packaged model path into the active scene. On scene-import failure, the newly created package directory is removed so a broken import does not leave an orphaned asset folder.
