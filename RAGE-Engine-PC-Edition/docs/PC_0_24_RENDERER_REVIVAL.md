@@ -142,8 +142,7 @@ Relevant source files:
 - Clearing the selected HDRI restores the procedural Rayleigh/Mie atmosphere environment.
 - Missing or invalid files fall back to the procedural atmosphere instead of leaving a stale environment active.
 - HDRI replacement and fallback release old Vulkan images only after the device is idle, avoiding resource leaks and use-after-free during environment changes.
-
-At this stage, the selected HDRI drives PBR diffuse/specular IBL. The visible sky and volumetric clouds still come from the separate procedural sky pass, so matching the sky backdrop to the selected panorama is a remaining integration task.
+- The visible sky pass samples the same HDR environment cubemap used by PBR IBL, applies the same intensity and Y rotation, and composites the existing volumetric cloud ray marcher over that panorama. The sky descriptor uses the same per-frame draw uniform as the scene; its GLSL block mirrors the complete C++ std140 layout.
 
 The current HDR image decoder supports Radiance RGBE `.hdr`/`.rgbe`. OpenEXR is not yet supported by this importer, so choose the Radiance HDR download when sourcing an environment from an HDRI library.
 
