@@ -152,7 +152,9 @@ Relevant source files:
 The current HDR image decoder supports Radiance RGBE `.hdr`/`.rgbe`. OpenEXR is not yet supported by this importer, so choose the Radiance HDR download when sourcing an environment from an HDRI library.
 
 **Next**
-- Create a repeatable photographic benchmark scene, starting with the kit's pool-at-sunset concept. Include close-up stone/concrete, painted metal, glass, wet ground and water.
+- A repeatable built-in-mesh reference project now lives at `examples/PhotographicBenchmark`. It contains concrete, wet stone, ceramic, brushed steel, polished chrome, oxidized copper, rubber, clearcoat, an emissive calibration marker and a warm directional sun. The pool-like reflective surface is a material/IBL proxy only; it is not yet a transmissive or simulated water system.
+- The benchmark project intentionally includes no third-party textures or HDRI, so it is license-clean and opens with the procedural atmosphere. Add a licensed Radiance HDRI under `Assets/Environment` for photographic environment-lighting comparisons.
+- The new `rage_photographic_benchmark_scene_roundtrip` CTest loads the project scene, validates built-in mesh/material/light/camera data, then saves and reloads it to catch serialization and built-in asset regressions.
 - Establish a small, licensed CC0 material/HDRI library from Poly Haven and/or ambientCG. Preserve LICENSE/source metadata with imported assets.
 - Add material validation views for base color, normal, metallic/roughness, AO and emissive maps; make color-space expectations explicit in import settings.
 - Move CPU HDRI decode/convolution to a cancellable background job and stage GPU uploads safely, so changing environments or quality profiles does not stall the viewport.

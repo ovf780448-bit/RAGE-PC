@@ -652,7 +652,7 @@ bool EditorLayer::createNewProject(Scene& scene) {
     nlohmann::json project{
       {"schemaVersion", 1},
       {"name", projectName},
-      {"engineVersion", "0.23.0"},
+      {"engineVersion", "0.24.0"},
       {"startupScene", "Assets/Scenes/Main.ragescene"}
     };
     {

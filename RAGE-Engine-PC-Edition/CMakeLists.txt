@@ -177,6 +177,21 @@ if(BUILD_TESTING)
  endif()
  add_test(NAME rage_scene_hierarchy_and_components COMMAND rage_scene_tests)
 
+ add_executable(rage_photographic_benchmark_tests
+  tests/PhotographicBenchmarkSceneTests.cpp
+  src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
+ target_include_directories(rage_photographic_benchmark_tests PRIVATE src)
+ target_link_libraries(rage_photographic_benchmark_tests PRIVATE
+  glm::glm nlohmann_json::nlohmann_json assimp::assimp)
+ target_compile_definitions(rage_photographic_benchmark_tests PRIVATE
+  GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+ if(MSVC)
+  target_compile_options(rage_photographic_benchmark_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_photographic_benchmark_scene_roundtrip
+  COMMAND rage_photographic_benchmark_tests
+  "${CMAKE_CURRENT_SOURCE_DIR}/examples/PhotographicBenchmark/Assets/Scenes/PhotographicBenchmark.ragescene")
+
  add_executable(rage_model_import_tests tests/ModelImporterTests.cpp src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
  target_include_directories(rage_model_import_tests PRIVATE src)
  target_link_libraries(rage_model_import_tests PRIVATE glm::glm nlohmann_json::nlohmann_json assimp::assimp)
