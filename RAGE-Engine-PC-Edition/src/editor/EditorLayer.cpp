@@ -497,6 +497,7 @@ bool EditorLayer::initialize() {
 
 void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio, ScriptSystem& scripts) {
   if (!initialized_) return;
+  assetProjectManager_.tick();
   ImGui::GetIO().FontGlobalScale = uiScale_;
   const ImGuiIO& io = ImGui::GetIO();
   const ImVec2 display = io.DisplaySize;
@@ -693,8 +694,13 @@ bool EditorLayer::createNewProject(Scene& scene) {
     saveProjectSettings();
     saveUiCanvas();
     addRecentProject(manifest);
+    std::string assetManagerError;
+    if (!assetProjectManager_.openProject(root, &assetManagerError)) {
+      statusMessage_ = "Project created, but asset management could not start: " + assetManagerError;
+    } else {
+      statusMessage_ = "Created project " + projectName;
+    }
     projectManagerStatus_.clear();
-    statusMessage_ = "Created project " + projectName;
     return true;
   } catch (const std::exception& exception) {
     projectManagerStatus_ = "Project creation failed: " + std::string(exception.what());
@@ -756,8 +762,13 @@ bool EditorLayer::openProject(Scene& scene, const std::filesystem::path& manifes
     audioLooping_ = false;
     loadProjectSettings();
     addRecentProject(manifestPath);
+    std::string assetManagerError;
+    if (!assetProjectManager_.openProject(root, &assetManagerError)) {
+      statusMessage_ = "Project opened, but asset management could not start: " + assetManagerError;
+    } else {
+      statusMessage_ = "Opened project " + project.value("name", root.filename().string());
+    }
     projectManagerStatus_.clear();
-    statusMessage_ = "Opened project " + project.value("name", root.filename().string());
     return true;
   } catch (const std::exception& exception) {
     projectManagerStatus_ = "Could not open project: " + std::string(exception.what());
@@ -2402,69 +2413,37 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
     : activeProjectPath_ / "Assets";
   const auto folder = projectAssets / folders[activeAssetTab_];
 
-  if (!activeProjectPath_.empty()) {
-    const auto databaseFile = activeProjectPath_ / ".rage" / "asset-database.json";
-    if (assetDatabaseFile_ != databaseFile) {
-      assetDatabase_ = AssetDatabase{};
-      assetDatabaseChanges_.clear();
-      assetDatabaseFile_ = databaseFile;
-      std::error_code databaseError;
-      if (std::filesystem::exists(databaseFile, databaseError) && !databaseError) {
-        std::string loadError;
-        if (!assetDatabase_.load(databaseFile, &loadError)) {
-          statusMessage_ = "Asset database could not be loaded: " + loadError;
-        }
-      } else if (databaseError) {
-        statusMessage_ = "Asset database could not be inspected: " + databaseError.message();
-      }
-    }
+  const auto& assetDatabase = assetProjectManager_.database();
+  const auto& assetDatabaseChanges = assetProjectManager_.changes();
 
+  if (!activeProjectPath_.empty()) {
     if (ImGui::Button("SCAN ASSET DATABASE", {178.0F, 27.0F})) {
-      std::vector<AssetDatabaseChange> changes;
-      std::string databaseError;
-      if (!assetDatabase_.refresh(projectAssets, changes, &databaseError)) {
-        statusMessage_ = "Asset database scan failed: " + databaseError;
-      } else {
-        assetDatabaseChanges_ = std::move(changes);
-        if (assetDatabase_.save(assetDatabaseFile_, &databaseError)) {
-          std::size_t added = 0;
-          std::size_t modified = 0;
-          std::size_t removed = 0;
-          std::size_t moved = 0;
-          for (const auto& change : assetDatabaseChanges_) {
-            switch (change.kind) {
-              case AssetDatabaseChangeKind::Added: ++added; break;
-              case AssetDatabaseChangeKind::Modified: ++modified; break;
-              case AssetDatabaseChangeKind::Removed: ++removed; break;
-              case AssetDatabaseChangeKind::Moved: ++moved; break;
-            }
-          }
-          statusMessage_ = "Asset database updated: " +
-            std::to_string(assetDatabase_.entries().size()) + " indexed, " +
-            std::to_string(added) + " added, " +
-            std::to_string(modified) + " modified, " +
-            std::to_string(removed) + " removed, " +
-            std::to_string(moved) + " moved. Dependencies: " +
-            std::to_string(assetDatabase_.dependencies().size()) + " links, " +
-            std::to_string(assetDatabase_.dependencyIssues().size()) + " warnings.";
-        } else {
-          statusMessage_ = "Asset scan completed, but the database could not be saved: " +
-            databaseError;
-        }
-      }
+      assetProjectManager_.requestScan();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("INDEXED: %zu  |  CHANGES: %zu  |  DEPENDENCIES: %zu  |  WARNINGS: %zu",
-                        assetDatabase_.entries().size(), assetDatabaseChanges_.size(),
-                        assetDatabase_.dependencies().size(),
-                        assetDatabase_.dependencyIssues().size());
+    ImGui::TextDisabled("%s | %s | PENDING EVENTS: %zu",
+      assetProjectManager_.isWatching() ? "WATCHING" : "WATCHER OFF",
+      assetProjectManager_.isScanning() ? "SCANNING" : "IDLE",
+      assetProjectManager_.pendingFileEvents());
+    if (!assetProjectManager_.watcherError().empty()) {
+      ImGui::TextColored({1.0F, 0.62F, 0.32F, 1.0F},
+        "File watcher: %s", assetProjectManager_.watcherError().c_str());
+    }
+    if (!assetProjectManager_.statusMessage().empty()) {
+      ImGui::TextDisabled("%s", assetProjectManager_.statusMessage().c_str());
+    }
 
-    if (!assetDatabaseChanges_.empty()) {
+    ImGui::TextDisabled("INDEXED: %zu  |  CHANGES: %zu  |  DEPENDENCIES: %zu  |  WARNINGS: %zu",
+                        assetDatabase.entries().size(), assetDatabaseChanges.size(),
+                        assetDatabase.dependencies().size(),
+                        assetDatabase.dependencyIssues().size());
+
+    if (!assetDatabaseChanges.empty()) {
       if (ImGui::BeginChild("AssetDatabaseChanges", {0.0F, 88.0F}, true)) {
         const std::size_t visibleCount = std::min<std::size_t>(
-          assetDatabaseChanges_.size(), 8U);
+          assetDatabaseChanges.size(), 8U);
         for (std::size_t index = 0; index < visibleCount; ++index) {
-          const auto& change = assetDatabaseChanges_[index];
+          const auto& change = assetDatabaseChanges[index];
           const char* kind = "MODIFIED";
           if (change.kind == AssetDatabaseChangeKind::Added) kind = "ADDED";
           else if (change.kind == AssetDatabaseChangeKind::Removed) kind = "REMOVED";
@@ -2477,27 +2456,44 @@ void EditorLayer::renderContentBrowser(Scene& scene, float x, float y, float wid
             ImGui::Text("%-8s  %s", kind, relative.c_str());
           }
         }
-        if (assetDatabaseChanges_.size() > visibleCount) {
+        if (assetDatabaseChanges.size() > visibleCount) {
           ImGui::TextDisabled("... and %zu more changes",
-            assetDatabaseChanges_.size() - visibleCount);
+            assetDatabaseChanges.size() - visibleCount);
         }
       }
       ImGui::EndChild();
     }
 
-    if (!assetDatabase_.dependencyIssues().empty()) {
+    if (!assetProjectManager_.affectedModelPaths().empty()) {
+      if (ImGui::BeginChild("AssetDatabaseReimportCandidates", {0.0F, 68.0F}, true)) {
+        ImGui::TextDisabled("MODELS AFFECTED BY CHANGES (REIMPORT REVIEW)");
+        const auto& affected = assetProjectManager_.affectedModelPaths();
+        const std::size_t visibleCount = std::min<std::size_t>(affected.size(), 4U);
+        for (std::size_t index = 0; index < visibleCount; ++index) {
+          const auto pathText = affected[index].generic_string();
+          ImGui::Text("MODEL  %s", pathText.c_str());
+        }
+        if (affected.size() > visibleCount) {
+          ImGui::TextDisabled("... and %zu more affected models",
+            affected.size() - visibleCount);
+        }
+      }
+      ImGui::EndChild();
+    }
+
+    if (!assetDatabase.dependencyIssues().empty()) {
       if (ImGui::BeginChild("AssetDatabaseDependencyWarnings", {0.0F, 72.0F}, true)) {
         const std::size_t visibleCount = std::min<std::size_t>(
-          assetDatabase_.dependencyIssues().size(), 4U);
+          assetDatabase.dependencyIssues().size(), 4U);
         for (std::size_t index = 0; index < visibleCount; ++index) {
-          const auto& issue = assetDatabase_.dependencyIssues()[index];
+          const auto& issue = assetDatabase.dependencyIssues()[index];
           const auto pathText = issue.assetPath.generic_string();
           ImGui::TextColored({1.0F, 0.62F, 0.32F, 1.0F}, "%s", pathText.c_str());
           ImGui::TextWrapped("%s", issue.message.c_str());
         }
-        if (assetDatabase_.dependencyIssues().size() > visibleCount) {
+        if (assetDatabase.dependencyIssues().size() > visibleCount) {
           ImGui::TextDisabled("... and %zu more dependency warnings",
-            assetDatabase_.dependencyIssues().size() - visibleCount);
+            assetDatabase.dependencyIssues().size() - visibleCount);
         }
       }
       ImGui::EndChild();
