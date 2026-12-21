@@ -690,6 +690,7 @@ bool EditorLayer::createNewProject(Scene& scene) {
     environmentHdrPath_ = "Assets/Environment/default.hdr";
     environmentIntensity_ = 1.0F;
     environmentRotationDegrees_ = 0.0F;
+    environmentIblQuality_ = render::IblQualityPreset::Balanced;
     uiScale_ = 1.0F;
     audioPreviewVolume_ = 0.8F;
     audioPreviewPath_.clear();
@@ -788,6 +789,7 @@ void EditorLayer::saveProjectSettings() {
       {"environmentHdrPath", environmentHdrPath_},
       {"environmentIntensity", environmentIntensity_},
       {"environmentRotationDegrees", environmentRotationDegrees_},
+      {"environmentIblQuality", static_cast<std::uint32_t>(environmentIblQuality_)},
       {"uiScale", uiScale_},
       {"audioPreviewVolume", audioPreviewVolume_},
       {"shadows", {
@@ -857,6 +859,13 @@ void EditorLayer::loadProjectSettings() {
     environmentRotationDegrees_ = settings.value("environmentRotationDegrees", 0.0F);
     if (!std::isfinite(environmentRotationDegrees_)) environmentRotationDegrees_ = 0.0F;
     environmentRotationDegrees_ = std::clamp(environmentRotationDegrees_, -180.0F, 180.0F);
+    const auto rawIblQuality = settings.value(
+      "environmentIblQuality",
+      static_cast<std::uint32_t>(render::IblQualityPreset::Balanced));
+    environmentIblQuality_ = rawIblQuality <=
+        static_cast<std::uint32_t>(render::IblQualityPreset::High)
+      ? static_cast<render::IblQualityPreset>(rawIblQuality)
+      : render::IblQualityPreset::Balanced;
     uiScale_ = std::clamp(settings.value("uiScale", 1.0F), 0.75F, 1.5F);
     audioPreviewVolume_ = std::clamp(settings.value("audioPreviewVolume", 0.8F), 0.0F, 1.0F);
     const auto shadow = settings.value("shadows", nlohmann::json::object());
@@ -1560,8 +1569,20 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
                          0.0F, 8.0F, "%.2fx");
       ImGui::SliderFloat("Environment Rotation", &environmentRotationDegrees_,
                          -180.0F, 180.0F, "%.1f deg");
-      ImGui::TextWrapped("Use a photographic .hdr/.rgbe panorama in linear radiance. Project-relative paths keep the environment portable; absolute paths work only on this machine. Intensity and rotation affect IBL sampling without rebuilding the HDR convolution.");
-
+      const char* iblQualityNames[]{
+        "Performance (64 / 32 samples)",
+        "Balanced (128 / 64 samples)",
+        "High (256 / 128 samples)"
+      };
+      int iblQuality = static_cast<int>(environmentIblQuality_);
+      if (ImGui::Combo("IBL Quality", &iblQuality, iblQualityNames,
+                       IM_ARRAYSIZE(iblQualityNames))) {
+        if (iblQuality >= 0 && iblQuality <= 2) {
+          environmentIblQuality_ = static_cast<render::IblQualityPreset>(iblQuality);
+          statusMessage_ = "IBL quality changed; the environment will rebuild on the next frame.";
+        }
+      }
+      ImGui::TextWrapped("Use a photographic .hdr/.rgbe panorama in linear radiance. Project-relative paths keep the environment portable; absolute paths work only on this machine. Intensity and rotation do not rebuild the convolution. Quality changes do: High provides more detail but uses more CPU time and memory; HDR convolution is currently synchronous.");
       ImGui::Separator();
       const auto preserveCustomShadowResolution = [this]() {
         if (shadowSettings_.qualityPreset != render::ShadowQualityPreset::Custom) {
