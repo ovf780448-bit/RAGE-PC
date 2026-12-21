@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "Rage-Engine-PC-Edition-PC-0.22.zip"
+      - ".github/workflows/prepare-source.yml"
+      - ".github/scripts/patch_portable_import.py"
+  workflow_dispatch:
 permissions:
   contents: write
 
