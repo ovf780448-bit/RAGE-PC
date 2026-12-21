@@ -1477,20 +1477,14 @@ bool VulkanContext::createIblTexture(const std::vector<glm::vec4>& pixels,
   return true;
 }
 
-bool VulkanContext::createDefaultIblResources() {
+bool VulkanContext::createDefaultIblResources(render::IblQualityPreset quality) {
   render::PhysicalAtmosphereSettings atmosphereSettings;
   atmosphereSettings.sunDirection = glm::normalize(glm::vec3(0.45F, 0.80F, 0.38F));
   atmosphereSettings.turbidity = 2.2F;
 
   render::RadianceHdrImage sky;
   render::IblCpuMaps maps;
-  render::IblGenerationSettings iblSettings;
-  iblSettings.environmentSize = 128;
-  iblSettings.irradianceSize = 16;
-  iblSettings.prefilteredSize = 128;
-  iblSettings.prefilteredMipLevels = 8;
-  iblSettings.brdfSize = 64;
-  iblSettings.sampleCount = 64;
+  const render::IblGenerationSettings iblSettings = render::iblSettingsForQuality(quality);
 
   std::string generationError;
   const bool generated = render::generatePhysicalAtmosphereSky(
@@ -1564,7 +1558,10 @@ bool VulkanContext::createDefaultIblResources() {
   prefilteredEnvironmentMap_ = newPrefiltered;
   brdfIntegrationLut_ = newBrdf;
   environmentLoaded_ = false;
+  environmentIblQuality_ = quality;
+  environmentIblQualityValid_ = true;
   environmentTimestampValid_ = false;
+  resolvedEnvironmentIblQualityValid_ = false;
   environmentResolvedPath_.clear();
 
   if (generated) {
@@ -1584,23 +1581,30 @@ void VulkanContext::destroyIblTextures() {
 }
 
 bool VulkanContext::ensureEnvironmentIbl(
-    const std::filesystem::path& requestedPath) {
+    const std::filesystem::path& requestedPath,
+    render::IblQualityPreset quality) {
   const auto probeNow = std::chrono::steady_clock::now();
   if (requestedPath == lastEnvironmentRequestedPath_ &&
+      quality == lastEnvironmentProbeQuality_ &&
       probeNow < nextEnvironmentFileProbe_) {
     return true;
   }
   lastEnvironmentRequestedPath_ = requestedPath;
+  lastEnvironmentProbeQuality_ = quality;
   nextEnvironmentFileProbe_ = probeNow + std::chrono::seconds(1);
 
-  const auto restorePhysicalAtmosphere = [this]() {
-    if (!environmentLoaded_) return true;
-    return createDefaultIblResources();
+  const auto restorePhysicalAtmosphere = [this, quality]() {
+    if (!environmentLoaded_ && environmentIblQualityValid_ &&
+        environmentIblQuality_ == quality) {
+      return true;
+    }
+    return createDefaultIblResources(quality);
   };
 
   if (requestedPath.empty()) {
     failedEnvironmentPath_.clear();
     environmentTimestampValid_ = false;
+    resolvedEnvironmentIblQualityValid_ = false;
     environmentResolvedPath_.clear();
     return restorePhysicalAtmosphere();
   }
@@ -1655,7 +1659,10 @@ bool VulkanContext::ensureEnvironmentIbl(
   const auto canonical = std::filesystem::weakly_canonical(environmentPath, error);
   if (!error) environmentPath = canonical;
   if (environmentTimestampValid_ && environmentResolvedPath_ == environmentPath &&
-      environmentTimestamp_ == timestamp) return true;
+      environmentTimestamp_ == timestamp && resolvedEnvironmentIblQualityValid_ &&
+      resolvedEnvironmentIblQuality_ == quality) {
+    return true;
+  }
 
   render::RadianceHdrImage source;
   std::string importError;
@@ -1667,19 +1674,26 @@ bool VulkanContext::ensureEnvironmentIbl(
       environmentTimestamp_ = timestamp;
       environmentResolvedPath_ = environmentPath;
       environmentTimestampValid_ = true;
+      resolvedEnvironmentIblQuality_ = quality;
+      resolvedEnvironmentIblQualityValid_ = true;
     }
     return restored;
   }
 
   render::IblCpuMaps maps;
-  render::IblGenerationSettings settings;
+  const render::IblGenerationSettings settings = render::iblSettingsForQuality(quality);
   if (!render::generateIblCpuMaps(source, maps, settings, &importError)) {
     std::cerr << "HDR environment convolution failed; restoring physical atmosphere IBL: "
               << importError << '\n';
-    environmentTimestamp_ = timestamp;
-    environmentResolvedPath_ = environmentPath;
-    environmentTimestampValid_ = true;
-    return restorePhysicalAtmosphere();
+    const bool restored = restorePhysicalAtmosphere();
+    if (restored) {
+      environmentTimestamp_ = timestamp;
+      environmentResolvedPath_ = environmentPath;
+      environmentTimestampValid_ = true;
+      resolvedEnvironmentIblQuality_ = quality;
+      resolvedEnvironmentIblQualityValid_ = true;
+    }
+    return restored;
   }
 
   TextureResource newEnvironment, newIrradiance, newPrefiltered, newBrdf;
@@ -1700,6 +1714,8 @@ bool VulkanContext::ensureEnvironmentIbl(
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
+    resolvedEnvironmentIblQuality_ = quality;
+    resolvedEnvironmentIblQualityValid_ = true;
     return true;
   }
   if (!checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(IBL replacement)")) {
@@ -1719,9 +1735,13 @@ bool VulkanContext::ensureEnvironmentIbl(
   prefilteredEnvironmentMap_ = newPrefiltered;
   brdfIntegrationLut_ = newBrdf;
   environmentLoaded_ = true;
+  environmentIblQuality_ = quality;
+  environmentIblQualityValid_ = true;
   environmentTimestamp_ = timestamp;
   environmentResolvedPath_ = environmentPath;
   environmentTimestampValid_ = true;
+  resolvedEnvironmentIblQuality_ = quality;
+  resolvedEnvironmentIblQualityValid_ = true;
   std::cout << "Loaded HDR environment and generated diffuse/specular IBL: "
             << environmentPath.string() << '\n';
   return true;
@@ -3980,6 +4000,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
                               const render::VolumetricCloudSettings& cloudSettings,
                               const std::filesystem::path& environmentHdrPath,
                               float environmentIntensity,float environmentRotationDegrees,
+                              render::IblQualityPreset environmentIblQuality,
                               float elapsedSeconds) {
   if (!initialized_) return false;
   shadowSettings_ = render::sanitizeShadowSettings(shadowSettings);
@@ -4109,7 +4130,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
-  if (!ensureEnvironmentIbl(environmentHdrPath)) return false;
+  if (!ensureEnvironmentIbl(environmentHdrPath, environmentIblQuality)) return false;
 
   std::unordered_set<std::uint64_t> activeImportedIds;
   std::unordered_set<std::uint64_t> activeDrawIds{0}; // Reserved uniform data for the editor grid.
