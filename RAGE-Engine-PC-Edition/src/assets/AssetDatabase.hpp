@@ -69,6 +69,11 @@ public:
     return dependencyIssues_;
   }
 
+  // Returns asset IDs that depend on the supplied asset. When transitive is
+  // true, dependents of dependents are included for reimport invalidation.
+  [[nodiscard]] std::vector<std::string> dependentsOf(
+      const std::string& assetId, bool transitive = true) const;
+
 private:
   std::vector<AssetDatabaseEntry> entries_;
   std::vector<AssetDatabaseDependency> dependencies_;
