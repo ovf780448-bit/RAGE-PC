@@ -4,7 +4,9 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
 
@@ -33,6 +35,40 @@ int main(int argc, char** argv) {
     const std::filesystem::path scenePath = std::filesystem::u8path(argv[1]);
     require(std::filesystem::is_regular_file(scenePath),
             "Photographic benchmark scene file is missing.");
+
+    const auto projectRoot = scenePath.parent_path().parent_path().parent_path();
+    const auto manifestPath = projectRoot / "RAGEProject.json";
+    const auto editorSettingsPath = projectRoot / "Config" / "EditorSettings.json";
+    require(std::filesystem::is_regular_file(manifestPath),
+            "Photographic benchmark project manifest is missing.");
+    require(std::filesystem::is_regular_file(editorSettingsPath),
+            "Photographic benchmark editor settings are missing.");
+
+    nlohmann::json manifest;
+    {
+      std::ifstream input(manifestPath, std::ios::binary);
+      require(static_cast<bool>(input), "Could not open the benchmark project manifest.");
+      input >> manifest;
+    }
+    require(manifest.value("engineVersion", std::string{}) == "0.24.0",
+            "Benchmark project must identify itself as RAGE 0.24.0.");
+    require(manifest.value("startupScene", std::string{}) ==
+              "Assets/Scenes/PhotographicBenchmark.ragescene",
+            "Benchmark manifest must open the photographic reference scene.");
+
+    nlohmann::json editorSettings;
+    {
+      std::ifstream input(editorSettingsPath, std::ios::binary);
+      require(static_cast<bool>(input), "Could not open benchmark editor settings.");
+      input >> editorSettings;
+    }
+    require(editorSettings.value("environmentIblQuality", 99U) == 1U &&
+            editorSettings.value("environmentHdrPath", std::string("invalid")) == "",
+            "Benchmark must use the portable procedural atmosphere and Balanced IBL by default.");
+    const auto cloudSettings = editorSettings.value("clouds", nlohmann::json::object());
+    require(cloudSettings.value("enabled", false) &&
+            cloudSettings.value("quality", 99U) == 1U,
+            "Benchmark project must enable Medium-quality volumetric clouds.");
 
     rage::Scene scene;
     std::string error;
