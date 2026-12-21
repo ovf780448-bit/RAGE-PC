@@ -201,6 +201,18 @@ bool validSettings(const IblGenerationSettings& settings) {
 
 } // namespace
 
+IblGenerationSettings iblSettingsForQuality(IblQualityPreset quality) noexcept {
+  switch (quality) {
+    case IblQualityPreset::Performance:
+      return {64U, 8U, 64U, 7U, 32U, 32U};
+    case IblQualityPreset::High:
+      return {256U, 32U, 256U, 9U, 128U, 128U};
+    case IblQualityPreset::Balanced:
+    default:
+      return {128U, 16U, 128U, 8U, 64U, 64U};
+  }
+}
+
 glm::vec3 RadianceHdrImage::sample(glm::vec3 direction) const {
   if (width == 0U || height == 0U || pixels.size() !=
       static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return glm::vec3(0.0F);
