@@ -65,7 +65,7 @@ int main() {
             "Unchanged asset scan failed: " + error);
     require(changes.empty(), "An unchanged project must not report changes.");
 
-    writeText(assets / "Textures" / "albedo.png", "texture-v2-with-different-size");
+    writeText(assets / "Textures" / "albedo.png", "texture-v2");
     fs::remove(assets / "Models" / "robot.obj");
     writeText(assets / "Scripts" / "rotate.lua", "return true");
 
@@ -85,6 +85,15 @@ int main() {
             "Reloading refreshed asset database failed: " + error);
     require(secondRestore.entries().size() == 2U,
             "Refreshed database must contain only the remaining assets.");
+
+    // A malformed cache must not destroy the last valid in-memory snapshot.
+    const auto invalidDatabaseFile = root / ".rage" / "invalid-database.json";
+    writeText(invalidDatabaseFile, "{ not valid JSON");
+    require(!secondRestore.load(invalidDatabaseFile, &error),
+            "Malformed asset database JSON must be rejected.");
+    require(!error.empty(), "Malformed cache rejection must provide a diagnostic.");
+    require(secondRestore.entries().size() == 2U,
+            "Failed database loading must preserve the previous snapshot.");
 
     // Case-sensitive filesystems can represent a collision that Windows
     // itself cannot create. On Windows, use an invalid root to verify that a
