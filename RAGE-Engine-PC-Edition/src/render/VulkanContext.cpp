@@ -1497,9 +1497,10 @@ bool VulkanContext::createDefaultIblResources() {
     sky, atmosphereSettings, &generationError) &&
     render::generateIblCpuMaps(sky, maps, iblSettings, &generationError);
 
+  TextureResource newEnvironment, newIrradiance, newPrefiltered, newBrdf;
+  bool created = false;
   if (generated) {
-    TextureResource newEnvironment, newIrradiance, newPrefiltered, newBrdf;
-    const bool uploaded =
+    created =
       createIblTexture(maps.environmentFaces, maps.environmentSize, maps.environmentSize,
                        6, 1, true, newEnvironment) &&
       createIblTexture(maps.irradianceFaces, maps.irradianceSize, maps.irradianceSize,
@@ -1507,35 +1508,67 @@ bool VulkanContext::createDefaultIblResources() {
       createIblTexture(maps.prefilteredFaces, maps.prefilteredSize, maps.prefilteredSize,
                        6, maps.prefilteredMipLevels, true, newPrefiltered) &&
       createIblTexture(maps.brdfLut, maps.brdfSize, maps.brdfSize, 1, 1, false, newBrdf);
+  }
 
-    if (uploaded) {
-      environmentMap_ = newEnvironment;
-      irradianceMap_ = newIrradiance;
-      prefilteredEnvironmentMap_ = newPrefiltered;
-      brdfIntegrationLut_ = newBrdf;
-      environmentLoaded_ = false;
-      std::cout << "Generated physical Rayleigh/Mie sky and diffuse/specular IBL environment.\n";
-      return true;
-    }
-
+  if (!created) {
     destroyTextureResource(newBrdf);
     destroyTextureResource(newPrefiltered);
     destroyTextureResource(newIrradiance);
     destroyTextureResource(newEnvironment);
-    generationError = "Vulkan upload of the generated atmosphere IBL failed.";
+
+    const bool hasPreviousIbl = environmentMap_.image != VK_NULL_HANDLE &&
+      irradianceMap_.image != VK_NULL_HANDLE &&
+      prefilteredEnvironmentMap_.image != VK_NULL_HANDLE &&
+      brdfIntegrationLut_.image != VK_NULL_HANDLE;
+    if (hasPreviousIbl) {
+      std::cerr << "Physical atmosphere IBL regeneration failed; keeping the previous environment: "
+                << generationError << '\n';
+      return true;
+    }
+
+    std::cerr << "Physical atmosphere IBL unavailable; using a neutral environment: "
+              << generationError << '\n';
+    const std::vector<glm::vec4> neutralEnvironment(
+      6U, glm::vec4(0.035F, 0.035F, 0.035F, 1.0F));
+    const std::vector<glm::vec4> neutralIrradiance(
+      6U, glm::vec4(0.11F, 0.11F, 0.11F, 1.0F));
+    const std::vector<glm::vec4> neutralBrdf{{1.0F, 0.0F, 0.0F, 1.0F}};
+    created =
+      createIblTexture(neutralEnvironment, 1, 1, 6, 1, true, newEnvironment) &&
+      createIblTexture(neutralIrradiance, 1, 1, 6, 1, true, newIrradiance) &&
+      createIblTexture(neutralEnvironment, 1, 1, 6, 1, true, newPrefiltered) &&
+      createIblTexture(neutralBrdf, 1, 1, 1, 1, false, newBrdf);
+    if (!created) {
+      destroyTextureResource(newBrdf);
+      destroyTextureResource(newPrefiltered);
+      destroyTextureResource(newIrradiance);
+      destroyTextureResource(newEnvironment);
+      return false;
+    }
   }
 
-  std::cerr << "Physical atmosphere IBL unavailable; using neutral environment: "
-            << generationError << '\n';
-  const std::vector<glm::vec4> defaultEnvironment(6U, glm::vec4(0.035F, 0.035F, 0.035F, 1.0F));
-  const std::vector<glm::vec4> defaultIrradiance(6U, glm::vec4(0.11F, 0.11F, 0.11F, 1.0F));
-  const std::vector<glm::vec4> defaultBrdf{{1.0F, 0.0F, 0.0F, 1.0F}};
-  if (!createIblTexture(defaultEnvironment, 1, 1, 6, 1, true, environmentMap_) ||
-      !createIblTexture(defaultIrradiance, 1, 1, 6, 1, true, irradianceMap_) ||
-      !createIblTexture(defaultEnvironment, 1, 1, 6, 1, true, prefilteredEnvironmentMap_) ||
-      !createIblTexture(defaultBrdf, 1, 1, 1, 1, false, brdfIntegrationLut_)) {
-    destroyIblTextures();
+  if (!checkVk(vkDeviceWaitIdle(device_), "vkDeviceWaitIdle(default IBL replacement)")) {
+    destroyTextureResource(newBrdf);
+    destroyTextureResource(newPrefiltered);
+    destroyTextureResource(newIrradiance);
+    destroyTextureResource(newEnvironment);
     return false;
+  }
+
+  destroyTextureResource(brdfIntegrationLut_);
+  destroyTextureResource(prefilteredEnvironmentMap_);
+  destroyTextureResource(irradianceMap_);
+  destroyTextureResource(environmentMap_);
+  environmentMap_ = newEnvironment;
+  irradianceMap_ = newIrradiance;
+  prefilteredEnvironmentMap_ = newPrefiltered;
+  brdfIntegrationLut_ = newBrdf;
+  environmentLoaded_ = false;
+  environmentTimestampValid_ = false;
+  environmentResolvedPath_.clear();
+
+  if (generated) {
+    std::cout << "Generated physical Rayleigh/Mie sky and diffuse/specular IBL environment.\n";
   }
   return true;
 }
@@ -1584,7 +1617,7 @@ bool VulkanContext::ensureEnvironmentIbl(
   if (environmentPath.empty()) {
     if (failedEnvironmentPath_ != requestedPath) {
       std::cerr << "HDR environment not found: " << requestedPath.string()
-                << ". Restoring the physical atmosphere IBL.\\n";
+                << ". Restoring the physical atmosphere IBL.\n";
       failedEnvironmentPath_ = requestedPath;
     }
     return restorePhysicalAtmosphere();
@@ -1594,7 +1627,7 @@ bool VulkanContext::ensureEnvironmentIbl(
   if (!std::filesystem::is_regular_file(environmentPath, error) || error) {
     if (failedEnvironmentPath_ != requestedPath) {
       std::cerr << "HDR environment is not a readable file: " << requestedPath.string()
-                << ". Restoring the physical atmosphere IBL.\\n";
+                << ". Restoring the physical atmosphere IBL.\n";
       failedEnvironmentPath_ = requestedPath;
     }
     return restorePhysicalAtmosphere();
@@ -1605,7 +1638,7 @@ bool VulkanContext::ensureEnvironmentIbl(
   const auto timestamp = std::filesystem::last_write_time(environmentPath, error);
   if (error) {
     std::cerr << "Could not read HDR environment modification time: "
-              << environmentPath.string() << '\\n';
+              << environmentPath.string() << '\n';
     return restorePhysicalAtmosphere();
   }
   error.clear();
@@ -1618,7 +1651,7 @@ bool VulkanContext::ensureEnvironmentIbl(
   std::string importError;
   if (!render::loadRadianceHdr(environmentPath, source, &importError)) {
     std::cerr << "HDR environment import failed; restoring physical atmosphere IBL: "
-              << importError << '\\n';
+              << importError << '\n';
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
@@ -1629,7 +1662,7 @@ bool VulkanContext::ensureEnvironmentIbl(
   render::IblGenerationSettings settings;
   if (!render::generateIblCpuMaps(source, maps, settings, &importError)) {
     std::cerr << "HDR environment convolution failed; restoring physical atmosphere IBL: "
-              << importError << '\\n';
+              << importError << '\n';
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
@@ -1650,7 +1683,7 @@ bool VulkanContext::ensureEnvironmentIbl(
     destroyTextureResource(newPrefiltered);
     destroyTextureResource(newIrradiance);
     destroyTextureResource(newEnvironment);
-    std::cerr << "Could not upload the generated HDR environment to the GPU; keeping the previous IBL.\\n";
+    std::cerr << "Could not upload the generated HDR environment to the GPU; keeping the previous IBL.\n";
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
@@ -1677,7 +1710,7 @@ bool VulkanContext::ensureEnvironmentIbl(
   environmentResolvedPath_ = environmentPath;
   environmentTimestampValid_ = true;
   std::cout << "Loaded HDR environment and generated diffuse/specular IBL: "
-            << environmentPath.string() << '\\n';
+            << environmentPath.string() << '\n';
   return true;
 }
 
