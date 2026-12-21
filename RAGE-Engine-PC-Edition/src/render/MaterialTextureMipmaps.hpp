@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +16,8 @@ namespace rage::render {
 enum class MaterialMipSemantic : std::uint8_t {
   SrgbColor = 0,
   LinearData = 1,
-  NormalMap = 2
+  NormalMap = 2,
+  MetallicRoughness = 3
 };
 
 struct Rgba8MipLevel {
@@ -42,11 +44,22 @@ struct Rgba8MipChain {
   return count;
 }
 
+[[nodiscard]] inline const std::array<float, 256>& srgbDecodeTable() {
+  static const std::array<float, 256> table = [] {
+    std::array<float, 256> values{};
+    for (std::size_t index = 0; index < values.size(); ++index) {
+      const float encoded = static_cast<float>(index) / 255.0F;
+      values[index] = encoded <= 0.04045F
+        ? encoded / 12.92F
+        : std::pow((encoded + 0.055F) / 1.055F, 2.4F);
+    }
+    return values;
+  }();
+  return table;
+}
+
 [[nodiscard]] inline float srgbByteToLinear(std::uint8_t value) {
-  const float encoded = static_cast<float>(value) / 255.0F;
-  return encoded <= 0.04045F
-    ? encoded / 12.92F
-    : std::pow((encoded + 0.055F) / 1.055F, 2.4F);
+  return srgbDecodeTable()[value];
 }
 
 [[nodiscard]] inline std::uint8_t linearToSrgbByte(float value) {
@@ -75,7 +88,7 @@ struct Rgba8MipChain {
 
   if (width == 0U || height == 0U) return fail("Texture dimensions must be non-zero.");
   if (static_cast<std::uint32_t>(semantic) >
-      static_cast<std::uint32_t>(MaterialMipSemantic::NormalMap)) {
+      static_cast<std::uint32_t>(MaterialMipSemantic::MetallicRoughness)) {
     return fail("Texture mip semantic is invalid.");
   }
 
@@ -153,7 +166,12 @@ struct Rgba8MipChain {
                 sum[2] += srgbByteToLinear(sample[2]);
               } else {
                 sum[0] += static_cast<float>(sample[0]) / 255.0F;
-                sum[1] += static_cast<float>(sample[1]) / 255.0F;
+                if (semantic == MaterialMipSemantic::MetallicRoughness) {
+                  const float roughness = static_cast<float>(sample[1]) / 255.0F;
+                  sum[1] += roughness * roughness;
+                } else {
+                  sum[1] += static_cast<float>(sample[1]) / 255.0F;
+                }
                 sum[2] += static_cast<float>(sample[2]) / 255.0F;
               }
               sum[3] += static_cast<float>(sample[3]) / 255.0F;
@@ -186,7 +204,10 @@ struct Rgba8MipChain {
               std::clamp(std::lround((nz * 0.5F + 0.5F) * 255.0F), 0L, 255L));
           } else {
             for (std::size_t channel = 0; channel < 3U; ++channel) {
-              const float average = sum[channel] * inverseCount;
+              float average = sum[channel] * inverseCount;
+              if (semantic == MaterialMipSemantic::MetallicRoughness && channel == 1U) {
+                average = std::sqrt(std::max(average, 0.0F));
+              }
               output.pixels[destinationIndex + channel] =
                 semantic == MaterialMipSemantic::SrgbColor
                   ? linearToSrgbByte(average)
