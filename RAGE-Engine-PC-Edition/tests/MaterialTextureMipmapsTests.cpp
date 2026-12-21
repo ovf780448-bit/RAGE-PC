@@ -100,7 +100,6 @@ int main() {
                               MaterialMipSemantic::LinearData, invalid, &error),
           "Mismatched RGBA byte counts must be rejected.");
 
-  std::cout << "PASS: material mipmaps, sRGB, roughness variance and normal filtering\n";
   require(!buildRgba8MipChain(blackWhite, 2U, 1U,
                               static_cast<MaterialMipSemantic>(255U), invalid, &error),
           "Unknown texture semantics must be rejected.");
@@ -111,5 +110,6 @@ int main() {
           srgbByteToLinear(128U) < 0.22F,
           "The cached sRGB transfer table must produce the correct linear midpoint.");
 
+  std::cout << "PASS: material mipmaps, sRGB, roughness variance and normal filtering\\n";
   return 0;
 }
