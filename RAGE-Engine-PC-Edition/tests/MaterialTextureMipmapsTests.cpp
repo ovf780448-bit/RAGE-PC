@@ -47,6 +47,23 @@ int main() {
   require(linear.pixels[linear.levels[1].byteOffset] == 128U,
           "Linear data maps must be averaged directly without sRGB conversion.");
 
+  const std::array<std::uint8_t, 8> metallicRoughnessInput{{
+    0U, 0U, 0U, 255U,
+    255U, 255U, 255U, 255U
+  }};
+  Rgba8MipChain metallicRoughness;
+  require(buildRgba8MipChain(metallicRoughnessInput, 2U, 1U,
+                             MaterialMipSemantic::MetallicRoughness,
+                             metallicRoughness, &error),
+          "Metallic/roughness mip generation failed: " + error);
+  const auto mrOffset = metallicRoughness.levels[1].byteOffset;
+  require(metallicRoughness.pixels[mrOffset] == 128U &&
+          metallicRoughness.pixels[mrOffset + 2U] == 128U,
+          "Metallic data must retain its linear arithmetic mean.");
+  require(metallicRoughness.pixels[mrOffset + 1U] >= 179U &&
+          metallicRoughness.pixels[mrOffset + 1U] <= 181U,
+          "Roughness must use RMS filtering to preserve average microfacet variance.");
+
   const std::array<std::uint8_t, 8> twoNormals{{
     255U, 128U, 128U, 255U,
     128U, 128U, 255U, 255U
@@ -83,6 +100,16 @@ int main() {
                               MaterialMipSemantic::LinearData, invalid, &error),
           "Mismatched RGBA byte counts must be rejected.");
 
-  std::cout << "PASS: material texture mip generation, sRGB filtering and normal renormalization\n";
+  std::cout << "PASS: material mipmaps, sRGB, roughness variance and normal filtering\n";
+  require(!buildRgba8MipChain(blackWhite, 2U, 1U,
+                              static_cast<MaterialMipSemantic>(255U), invalid, &error),
+          "Unknown texture semantics must be rejected.");
+  require(!buildRgba8MipChain(blackWhite, 16384U, 16384U,
+                              MaterialMipSemantic::LinearData, invalid, &error),
+          "Oversized texture dimensions must be rejected before allocation.");
+  require(srgbByteToLinear(128U) > 0.21F &&
+          srgbByteToLinear(128U) < 0.22F,
+          "The cached sRGB transfer table must produce the correct linear midpoint.");
+
   return 0;
 }
