@@ -517,7 +517,7 @@ bool VulkanContext::createLogicalDevice() {
 
   std::cout << "Material texture sampling: full mip chains, anisotropy "
             << (samplerAnisotropyEnabled_ ? std::to_string(maxSamplerAnisotropy_) + "x" : std::string("unsupported"))
-            << ".\\n";
+            << ".\n";
 
   vkGetDeviceQueue(device_, graphicsFamily_, 0, &graphicsQueue_);
   vkGetDeviceQueue(device_, presentFamily_, 0, &presentQueue_);
@@ -995,7 +995,7 @@ bool VulkanContext::createTextureFromRgba(const std::uint8_t* pixels,
         std::span<const std::uint8_t>(pixels,
           static_cast<std::size_t>(static_cast<std::uint64_t>(width) * height * 4ULL)),
         width, height, semantic, mipChain, &mipError)) {
-    std::cerr << "Material texture mip generation failed: " << mipError << '\\n';
+    std::cerr << "Material texture mip generation failed: " << mipError << '\n';
     return false;
   }
 
@@ -1048,7 +1048,7 @@ bool VulkanContext::createTextureFromRgba(const std::uint8_t* pixels,
     allocation.memoryTypeIndex = findMemoryType(
       requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
   } catch (const std::exception& error) {
-    std::cerr << error.what() << '\\n';
+    std::cerr << error.what() << '\n';
     vkDestroyImage(device_, image, nullptr);
     vkDestroyBuffer(device_, stagingBuffer, nullptr);
     vkFreeMemory(device_, stagingMemory, nullptr);
@@ -1903,7 +1903,7 @@ VkFormat VulkanContext::findHdrFormat() const {
 bool VulkanContext::createHdrResources() {
   hdrFormat_ = findHdrFormat();
   if (hdrFormat_ == VK_FORMAT_UNDEFINED) {
-    std::cerr << "No sampled floating-point color attachment format is available for HDR.\\n";
+    std::cerr << "No sampled floating-point color attachment format is available for HDR.\n";
     return false;
   }
   const std::size_t count = swapchainImages_.size();
@@ -3545,7 +3545,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add directional shadow pass to the render graph.\\n";
+    std::cerr << "Could not add directional shadow pass to the render graph.\n";
     return false;
   }
 
@@ -3643,7 +3643,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add opaque geometry pass to the render graph.\\n";
+    std::cerr << "Could not add opaque geometry pass to the render graph.\n";
     return false;
   }
 
@@ -3694,7 +3694,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add depth hierarchy pass to the render graph.\\n";
+    std::cerr << "Could not add depth hierarchy pass to the render graph.\n";
     return false;
   }
 
@@ -3735,7 +3735,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add screen-space reflection pass to the render graph.\\n";
+    std::cerr << "Could not add screen-space reflection pass to the render graph.\n";
     return false;
   }
 
@@ -3775,7 +3775,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add screen-space global illumination pass to the render graph.\\n";
+    std::cerr << "Could not add screen-space global illumination pass to the render graph.\n";
     return false;
   }
 
@@ -3834,7 +3834,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add ACES tone-mapping pass to the render graph.\\n";
+    std::cerr << "Could not add ACES tone-mapping pass to the render graph.\n";
     return false;
   }
   if (!frameGraph.addPass({
@@ -3846,7 +3846,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       return true;
     }
   })) {
-    std::cerr << "Could not add editor overlay pass to the render graph.\\n";
+    std::cerr << "Could not add editor overlay pass to the render graph.\n";
     return false;
   }
 
@@ -3900,7 +3900,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
         !refreshShadowDescriptors()) {
       std::cerr << "Failed to rebuild directional shadow resources at "
                 << requestedShadowResolution << "x" << requestedShadowResolution
-                << ". Rendering is stopped rather than using stale descriptors.\\n";
+                << ". Rendering is stopped rather than using stale descriptors.\n";
       return false;
     }
   }
