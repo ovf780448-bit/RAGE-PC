@@ -76,9 +76,9 @@ private:
                        bool cube,TextureResource& texture);
  void destroyIblTextures();
  bool createTextureFromRgba(const std::uint8_t* pixels,std::uint32_t width,std::uint32_t height,
-                            VkFormat format,TextureResource& texture);
+                            VkFormat format,TextureResource& texture,bool normalMap=false);
  const TextureResource& resolveMaterialTexture(const std::string& path,bool srgb,
-                                                const TextureResource& fallback);
+                                                const TextureResource& fallback,bool normalMap=false);
  void destroyTextureResource(TextureResource& texture);
  void destroyMaterialTextures();
  void destroyDrawUniformResources(std::uint64_t entityId);void destroyAllDrawUniformResources();
@@ -102,10 +102,11 @@ private:
  bool recreateSwapchain(GLFWwindow*);void cleanupSwapchain();void cleanupDepthResources();void cleanupHdrResources();void cleanupShadowResources();
  bool loadShader(const std::filesystem::path&,std::vector<std::uint32_t>&)const;
  std::uint32_t findMemoryType(std::uint32_t,VkMemoryPropertyFlags)const;VkFormat findDepthFormat()const;VkFormat findHdrFormat()const;
- bool createImageView(VkImage,VkFormat,VkImageAspectFlags,VkImageView&);
+ bool createImageView(VkImage,VkFormat,VkImageAspectFlags,VkImageView&,std::uint32_t mipLevels=1);
  VkInstance instance_{VK_NULL_HANDLE};VkSurfaceKHR surface_{VK_NULL_HANDLE};VkPhysicalDevice physicalDevice_{VK_NULL_HANDLE};
  VkDevice device_{VK_NULL_HANDLE};VkQueue graphicsQueue_{VK_NULL_HANDLE};VkQueue presentQueue_{VK_NULL_HANDLE};
  std::uint32_t graphicsFamily_{0},presentFamily_{0};std::string deviceName_{"Not selected"};
+ bool samplerAnisotropyEnabled_{false};float maxSamplerAnisotropy_{1.0F};
  VkSwapchainKHR swapchain_{VK_NULL_HANDLE};VkFormat swapchainImageFormat_{VK_FORMAT_UNDEFINED};bool swapchainIsSrgb_{true};VkExtent2D swapchainExtent_{};
  std::vector<VkImage> swapchainImages_;std::vector<VkImageView> swapchainImageViews_;
  std::vector<VkImage> depthImages_;std::vector<VkDeviceMemory> depthImageMemories_;std::vector<VkImageView> depthImageViews_;
