@@ -159,6 +159,10 @@ int main() {
             "Deleted preset must be classified as removed.");
     require(findEntry(restored, "Models/robot-renamed.obj")->id == modelId,
             "Unmodified assets must retain their IDs after unrelated changes.");
+    require(findEntry(restored, "Textures/albedo.png")->id == textureId,
+            "Modified assets must retain their IDs.");
+    require(hasDependency(restored, modelId, textureId, "texture"),
+            "Content edits must not break dependency links to persistent IDs.");
 
     require(restored.save(databaseFile, &error),
             "Saving refreshed asset database failed: " + error);
@@ -212,6 +216,31 @@ int main() {
     require(secondRestore.entries().size() == 4U,
             "A failed scan must preserve the previous database snapshot.");
     require(changes.empty(), "A failed scan must not return partial change events.");
+
+    // Identical duplicate contents are ambiguous: do not guess which old ID
+    // belongs to a replacement file when both previous candidates match.
+    const auto ambiguousAssets = root / "AmbiguousAssets";
+    writeText(ambiguousAssets / "A" / "copy.bin", "same-content");
+    writeText(ambiguousAssets / "B" / "copy.bin", "same-content");
+    rage::AssetDatabase ambiguous;
+    require(ambiguous.refresh(ambiguousAssets, changes, &error),
+            "Initial ambiguous asset scan failed: " + error);
+    const std::string firstDuplicateId = ambiguous.entries()[0].id;
+    const std::string secondDuplicateId = ambiguous.entries()[1].id;
+    require(firstDuplicateId != secondDuplicateId,
+            "Duplicate-content assets must still have distinct IDs.");
+    fs::remove_all(ambiguousAssets / "A");
+    fs::remove_all(ambiguousAssets / "B");
+    writeText(ambiguousAssets / "C" / "copy.bin", "same-content");
+    require(ambiguous.refresh(ambiguousAssets, changes, &error),
+            "Ambiguous replacement scan failed: " + error);
+    require(countKind(changes, rage::AssetDatabaseChangeKind::Added) == 1U &&
+            countKind(changes, rage::AssetDatabaseChangeKind::Removed) == 2U &&
+            countKind(changes, rage::AssetDatabaseChangeKind::Moved) == 0U,
+            "Ambiguous duplicate content must be reported as add/remove, not a guessed move.");
+    require(ambiguous.entries().front().id != firstDuplicateId &&
+            ambiguous.entries().front().id != secondDuplicateId,
+            "Ambiguous replacement must receive a fresh persistent ID.");
 
     std::error_code ignored;
     fs::remove_all(root, ignored);
