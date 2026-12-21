@@ -19,6 +19,7 @@
 #include <backends/imgui_impl_vulkan.h>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -150,6 +151,13 @@ static_assert(offsetof(ScreenSpaceUniformData, viewportUvTransform) == 144 &&
               offsetof(ScreenSpaceUniformData, frameInfo) == 288,
               "Screen-space temporal history fields must match shader std140 offsets.");
 
+struct alignas(16) LocalLightUniformData {
+  glm::vec4 positionRange{0.0F};
+  glm::vec4 colorIntensity{0.0F};
+  glm::vec4 directionOuterCos{0.0F};
+  glm::vec4 typeInnerCos{0.0F};
+};
+
 struct alignas(16) DrawUniformData {
   glm::mat4 model{1.0F};
   glm::vec4 baseColor{1.0F};
@@ -168,8 +176,10 @@ struct alignas(16) DrawUniformData {
   glm::vec4 shadowFilterSettings{1.0F, 2.0F, 4.0F, 16.0F}; // filter, PCF radius, PCSS light size, blocker samples
   glm::vec4 shadowQualitySettings{16.0F, 0.0F, 0.0F, 0.0F}; // PCSS filter samples
   glm::vec4 environmentSettings{1.0F, 0.0F, 0.0F, 0.0F}; // IBL intensity, Y rotation radians
+  glm::vec4 localLightSettings{0.0F}; // active local light count
+  std::array<LocalLightUniformData, kMaxLocalLights> localLights{};
 };
-static_assert(sizeof(DrawUniformData) == 544,
+static_assert(sizeof(DrawUniformData) == 1584,
               "Draw uniform block must match std140 shader layout.");
 static_assert(offsetof(DrawUniformData, shadowCascadeSplits) == 432 &&
               offsetof(DrawUniformData, shadowCascadeTexelWorldSize) == 448 &&
@@ -177,7 +187,9 @@ static_assert(offsetof(DrawUniformData, shadowCascadeSplits) == 432 &&
               offsetof(DrawUniformData, surfaceParams) == 480 &&
               offsetof(DrawUniformData, shadowFilterSettings) == 496 &&
               offsetof(DrawUniformData, shadowQualitySettings) == 512 &&
-              offsetof(DrawUniformData, environmentSettings) == 528,
+              offsetof(DrawUniformData, environmentSettings) == 528 &&
+              offsetof(DrawUniformData, localLightSettings) == 544 &&
+              offsetof(DrawUniformData, localLights) == 560,
               "Shadow and environment uniform fields must match the GLSL std140 layout.");
 
 struct SwapchainSupport {
@@ -1821,6 +1833,21 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
   data.environmentSettings = {
     environmentIntensity_, environmentRotationRadians_, 0.0F, 0.0F
   };
+  const std::size_t localLightCount = instance.localLights
+    ? (std::min)(instance.localLights->size(), kMaxLocalLights) : 0U;
+  data.localLightSettings.x = static_cast<float>(localLightCount);
+  constexpr float degreesToRadians = 0.01745329251994329577F;
+  for (std::size_t index = 0; index < localLightCount; ++index) {
+    const auto& light = (*instance.localLights)[index];
+    auto& uniform = data.localLights[index];
+    uniform.positionRange = glm::vec4(light.position, light.range);
+    uniform.colorIntensity = glm::vec4(light.color, light.intensity);
+    uniform.directionOuterCos = glm::vec4(
+      light.direction, std::cos(light.outerConeDegrees * degreesToRadians));
+    uniform.typeInnerCos = glm::vec4(
+      static_cast<float>(light.type),
+      std::cos(light.innerConeDegrees * degreesToRadians), 0.0F, 0.0F);
+  }
 
   void* mapped = nullptr;
   if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,

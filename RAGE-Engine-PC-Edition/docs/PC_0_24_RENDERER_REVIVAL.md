@@ -45,10 +45,15 @@ The material path is forward Cook-Torrance/GGX PBR with clearcoat support. Image
 - The physical sky generator evaluates Rayleigh and Mie single scattering, ozone absorption and the solar disc, then produces an HDR environment for the existing IBL path.
 - Multi-bounce diffuse-visibility and roughness-aware specular-occlusion approximations are present.
 
-**Not implemented in the PC renderer**
-- A complete point-light and spot-light rendering path.
-- Local-light attenuation, range culling and a scalable light-list strategy.
-- Local-light shadow maps and contact shadows.
+**Implemented in the PC renderer**
+- Point and spot lights are supported as scene components, with serialized color, intensity, range, local direction and spot-cone angles.
+- A shared per-scene light list feeds up to 16 local lights to each material draw. The initial path uses bounded inverse-square attenuation and a smooth range fade; spot lights add a smooth inner/outer cone.
+- PBR and Toon materials receive local direct lighting. Unlit materials intentionally bypass it.
+- Parent transforms affect local-light position and spot direction. Invalid or out-of-range component values are sanitized during load and render-list collection.
+
+**Still not implemented**
+- Local point/spot shadow maps and contact shadows. Directional CSM remains the only shadow-casting light path.
+- Frustum/clustered/tiled light culling or a GPU light-list strategy. This first pass uses a deterministic 16-light scene cap.
 - Dynamic GPU atmosphere LUTs, a complete sun/moon cycle and automatic/temporal exposure.
 
 The mobile reference renderer contains local-light examples, but those examples are not proof that the PC Vulkan scene path supports them.

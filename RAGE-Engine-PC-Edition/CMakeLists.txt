@@ -177,6 +177,19 @@ if(BUILD_TESTING)
  endif()
  add_test(NAME rage_scene_hierarchy_and_components COMMAND rage_scene_tests)
 
+ add_executable(rage_local_light_tests
+  tests/LocalLightTests.cpp
+  src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
+ target_include_directories(rage_local_light_tests PRIVATE src)
+ target_link_libraries(rage_local_light_tests PRIVATE
+  glm::glm nlohmann_json::nlohmann_json assimp::assimp)
+ target_compile_definitions(rage_local_light_tests PRIVATE
+  GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+ if(MSVC)
+  target_compile_options(rage_local_light_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_local_light_scene_roundtrip_and_limit COMMAND rage_local_light_tests)
+
  add_executable(rage_photographic_benchmark_tests
   tests/PhotographicBenchmarkSceneTests.cpp
   src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)

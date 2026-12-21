@@ -2,6 +2,12 @@
 
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 outColor;
+struct LocalLightData {
+  vec4 positionRange;
+  vec4 colorIntensity;
+  vec4 directionOuterCos;
+  vec4 typeInnerCos;
+};
 layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   mat4 model;
   vec4 baseColor;
@@ -19,6 +25,8 @@ layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   vec4 shadowFilterSettings;
   vec4 shadowQualitySettings;
   vec4 environmentSettings;
+  vec4 localLightSettings;
+  LocalLightData localLights[16];
 } lightData;
 layout(set = 0, binding = 7) uniform samplerCube environmentMap;
 

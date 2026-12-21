@@ -11,6 +11,12 @@ layout(location=8) in vec4 shadowPosition3;
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outNormalRoughness;
 layout(location=2) out vec4 outAlbedoMetallic;
+struct LocalLightData {
+  vec4 positionRange;
+  vec4 colorIntensity;
+  vec4 directionOuterCos;
+  vec4 typeInnerCos;
+};
 layout(set=0,binding=0,std140) uniform DrawData {
   mat4 model; vec4 baseColor; vec4 materialParams; vec4 emissiveData;
   vec4 lightDirectionIntensity; vec4 lightColor; vec4 cameraPosition; vec4 cameraForward;
@@ -18,6 +24,8 @@ layout(set=0,binding=0,std140) uniform DrawData {
   vec4 shadowSettings; vec4 surfaceParams;
   vec4 shadowFilterSettings; vec4 shadowQualitySettings;
   vec4 environmentSettings; // IBL intensity, environment Y rotation in radians
+  vec4 localLightSettings;
+  LocalLightData localLights[16];
 } drawData;
 layout(set=0,binding=1) uniform sampler2DArray directionalShadowMap;
 layout(set=0,binding=2) uniform sampler2D baseColorMap;
@@ -177,6 +185,47 @@ vec3 shadePbr(vec3 base,vec3 n,vec3 v,vec3 l,vec3 radiance,float metallic,float 
   return (baseLayer+vec3(clearcoat*cs))*radiance*nl*visibility;
 }
 vec3 shadeToon(vec3 base,vec3 n,vec3 l,vec3 lc){float ndl=max(dot(n,l),0.0);float band=ndl<0.28?0.34:(ndl<0.66?0.68:1.0);return base*lc*band+base*0.08;}
+vec3 shadeToonDirect(vec3 base,vec3 n,vec3 l,vec3 radiance){
+  float ndl=max(dot(n,l),0.0);
+  float band=ndl<0.28?0.34:(ndl<0.66?0.68:1.0);
+  return base*radiance*band;
+}
+vec3 shadeLocalLights(vec3 base,vec3 n,vec3 v,vec3 worldPosition,
+                      float metallic,float roughness,float clearcoat,
+                      float coatRoughness,int shadingModel){
+  vec3 total=vec3(0.0);
+  int lightCount=clamp(int(drawData.localLightSettings.x+0.5),0,16);
+  for(int index=0;index<16;++index){
+    if(index>=lightCount)break;
+    LocalLightData light=drawData.localLights[index];
+    vec3 toLight=light.positionRange.xyz-worldPosition;
+    float distanceSquared=dot(toLight,toLight);
+    if(distanceSquared<=1.0e-8)continue;
+    float distanceToLight=sqrt(distanceSquared);
+    float range=max(light.positionRange.w,0.05);
+    if(distanceToLight>=range)continue;
+    vec3 l=toLight/distanceToLight;
+    float rangeRatio=distanceToLight/range;
+    float rangeFade=clamp(1.0-pow(rangeRatio,4.0),0.0,1.0);
+    float attenuation=(rangeFade*rangeFade)/max(distanceSquared,0.01);
+    if(light.typeInnerCos.x>0.5){
+      vec3 spotDirection=normalize(light.directionOuterCos.xyz);
+      float coneCosine=dot(-l,spotDirection);
+      float cone=smoothstep(light.directionOuterCos.w,light.typeInnerCos.y,coneCosine);
+      attenuation*=cone;
+    }
+    if(attenuation<=0.0)continue;
+    vec3 radiance=max(light.colorIntensity.rgb,vec3(0.0))*
+                  max(light.colorIntensity.w,0.0)*attenuation;
+    if(shadingModel==0){
+      total+=shadePbr(base,n,v,l,radiance,metallic,roughness,1.0,
+                      clearcoat,coatRoughness);
+    }else if(shadingModel==1){
+      total+=shadeToonDirect(base,n,l,radiance);
+    }
+  }
+  return total;
+}
 vec3 multiBounceDiffuseVisibility(vec3 albedo,float ao){
   vec3 a=2.0404*albedo-0.3324;
   vec3 b=-4.7951*albedo+0.6417;
@@ -261,6 +310,10 @@ void main(){
   else {
     color=shadePbr(weatheredBase,n,v,l,light,metallic,effectiveRoughness,visibility,clearcoat,coatRoughness);
     color+=shadeImageBasedLighting(weatheredBase,n,v,metallic,effectiveRoughness,ao,clearcoat,coatRoughness);
+  }
+  if(model==0||model==1){
+    color+=shadeLocalLights(model==1?base:weatheredBase,n,v,worldPosition,
+      metallic,effectiveRoughness,clearcoat,coatRoughness,model);
   }
   color+=drawData.emissiveData.rgb*max(drawData.emissiveData.w,0.0)*texture(emissiveMap,texCoord).rgb;
   if(drawData.shadowSettings.w>0.5&&drawData.cameraForward.w>0.5&&drawData.lightColor.a>0.5){

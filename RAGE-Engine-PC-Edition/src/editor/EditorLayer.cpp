@@ -43,6 +43,7 @@ const char* kindLabel(EntityKind kind) {
     case EntityKind::Empty: return "Empty";
     case EntityKind::Camera: return "Camera";
     case EntityKind::DirectionalLight: return "Directional Light";
+    case EntityKind::LocalLight: return "Local Light";
   }
   return "Unknown";
 }
@@ -1351,8 +1352,22 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
         selectedEntity_ = entity.id;
         recordCommand(scene, before, "Create directional light");
       }
+      if (ImGui::Button("+ Point Light", {-1.0F, 28.0F})) {
+        const SceneSnapshot before = scene.snapshot();
+        auto& entity = scene.createEntity("Point Light", EntityKind::LocalLight);
+        entity.localLight->type = LocalLightType::Point;
+        selectedEntity_ = entity.id;
+        recordCommand(scene, before, "Create point light");
+      }
+      if (ImGui::Button("+ Spot Light", {-1.0F, 28.0F})) {
+        const SceneSnapshot before = scene.snapshot();
+        auto& entity = scene.createEntity("Spot Light", EntityKind::LocalLight);
+        entity.localLight->type = LocalLightType::Spot;
+        selectedEntity_ = entity.id;
+        recordCommand(scene, before, "Create spot light");
+      }
       for (const auto& entity : scene.entities()) {
-        if (entity.directionalLight &&
+        if ((entity.directionalLight || entity.localLight) &&
             ImGui::Selectable(entity.name.c_str(), selectedEntity_ == entity.id)) {
           selectedEntity_ = entity.id;
         }
@@ -1759,6 +1774,18 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       entity->directionalLight.emplace();
       recordCommand(scene, before, "Add Directional Light component");
     }
+    if (!entity->localLight && ImGui::MenuItem("Point Light")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->localLight.emplace();
+      entity->localLight->type = LocalLightType::Point;
+      recordCommand(scene, before, "Add Point Light component");
+    }
+    if (!entity->localLight && ImGui::MenuItem("Spot Light")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->localLight.emplace();
+      entity->localLight->type = LocalLightType::Spot;
+      recordCommand(scene, before, "Add Spot Light component");
+    }
     if (!entity->rigidBody && ImGui::MenuItem("Rigid Body")) {
       const SceneSnapshot before = scene.snapshot();
       entity->rigidBody.emplace();
@@ -1932,6 +1959,66 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         const SceneSnapshot before = scene.snapshot();
         entity->camera.reset();
         recordCommand(scene, before, "Remove Camera component");
+      }
+    }
+  }
+
+  if (entity->localLight) {
+    const char* localLightTypes[]{"Point", "Spot"};
+    if (ImGui::CollapsingHeader("Local Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+      {
+        const SceneSnapshot before = scene.snapshot();
+        int type = entity->localLight->type == LocalLightType::Spot ? 1 : 0;
+        const bool changed = ImGui::Combo("Type", &type, localLightTypes,
+                                          IM_ARRAYSIZE(localLightTypes));
+        if (changed) entity->localLight->type =
+          type == 1 ? LocalLightType::Spot : LocalLightType::Point;
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Light Color",
+          glm::value_ptr(entity->localLight->color));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Intensity",
+          &entity->localLight->intensity, 0.05F, 0.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Range",
+          &entity->localLight->range, 0.05F, 0.05F, 500.0F, "%.2f m");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat3("Local Direction",
+          glm::value_ptr(entity->localLight->direction), 0.01F, -1.0F, 1.0F);
+        trackLastItem(before, changed);
+      }
+      if (entity->localLight->type == LocalLightType::Spot) {
+        {
+          const SceneSnapshot before = scene.snapshot();
+          const bool changed = ImGui::SliderFloat("Inner Cone",
+            &entity->localLight->innerConeDegrees, 0.0F, 88.8F, "%.1f deg");
+          trackLastItem(before, changed);
+        }
+        {
+          const SceneSnapshot before = scene.snapshot();
+          const float minOuter = entity->localLight->innerConeDegrees + 0.1F;
+          const bool changed = ImGui::SliderFloat("Outer Cone",
+            &entity->localLight->outerConeDegrees, minOuter, 89.9F, "%.1f deg");
+          trackLastItem(before, changed);
+        }
+      }
+      ImGui::TextDisabled("Local lights do not cast shadows in this renderer pass.");
+      if (ImGui::SmallButton("Remove Local Light")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->localLight.reset();
+        recordCommand(scene, before, "Remove Local Light component");
       }
     }
   }
