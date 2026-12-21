@@ -27,6 +27,17 @@ struct CookedAssetPackage {
   std::uintmax_t totalSizeBytes{0};
 };
 
+// Structured package diagnostics used by the editor and the future asset database.
+// A valid manifest can still describe an out-of-date package when files changed.
+struct AssetPackageValidationReport {
+  bool manifestReadable{false};
+  bool valid{false};
+  std::vector<std::filesystem::path> missingFiles;
+  std::vector<std::filesystem::path> modifiedFiles;
+  std::vector<std::filesystem::path> unlistedFiles;
+  std::vector<std::string> errors;
+};
+
 class AssetCooker final {
 public:
   bool cookFile(const std::filesystem::path& source,
@@ -42,7 +53,13 @@ public:
                      CookedAssetPackage& result,
                      std::string* error = nullptr) const;
 
-  // Validates every file listed in rage-assets.manifest.json.
+  // Inspects a package and reports all missing, modified and unlisted files.
+  // Returns true only when the package is fully valid; report retains all findings.
+  bool inspectPackage(const std::filesystem::path& packageRoot,
+                      AssetPackageValidationReport& report,
+                      std::string* error = nullptr) const;
+
+  // Backwards-compatible validation entry point.
   bool validatePackage(const std::filesystem::path& packageRoot,
                       std::string* error = nullptr) const;
 };
