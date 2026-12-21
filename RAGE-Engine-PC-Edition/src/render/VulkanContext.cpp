@@ -167,16 +167,18 @@ struct alignas(16) DrawUniformData {
   glm::vec4 surfaceParams{0.0F, 0.1F, 0.0F, 0.0F}; // clearcoat, coat roughness, wetness, dust
   glm::vec4 shadowFilterSettings{1.0F, 2.0F, 4.0F, 16.0F}; // filter, PCF radius, PCSS light size, blocker samples
   glm::vec4 shadowQualitySettings{16.0F, 0.0F, 0.0F, 0.0F}; // PCSS filter samples
+  glm::vec4 environmentSettings{1.0F, 0.0F, 0.0F, 0.0F}; // IBL intensity, Y rotation radians
 };
-static_assert(sizeof(DrawUniformData) == 528,
+static_assert(sizeof(DrawUniformData) == 544,
               "Draw uniform block must match std140 shader layout.");
 static_assert(offsetof(DrawUniformData, shadowCascadeSplits) == 432 &&
               offsetof(DrawUniformData, shadowCascadeTexelWorldSize) == 448 &&
               offsetof(DrawUniformData, shadowSettings) == 464 &&
               offsetof(DrawUniformData, surfaceParams) == 480 &&
               offsetof(DrawUniformData, shadowFilterSettings) == 496 &&
-              offsetof(DrawUniformData, shadowQualitySettings) == 512,
-              "Shadow uniform fields must match the GLSL std140 layout.");
+              offsetof(DrawUniformData, shadowQualitySettings) == 512 &&
+              offsetof(DrawUniformData, environmentSettings) == 528,
+              "Shadow and environment uniform fields must match the GLSL std140 layout.");
 
 struct SwapchainSupport {
   VkSurfaceCapabilitiesKHR capabilities{};
@@ -1548,25 +1550,64 @@ void VulkanContext::destroyIblTextures() {
   environmentResolvedPath_.clear();
 }
 
-bool VulkanContext::ensureEnvironmentIbl() {
+bool VulkanContext::ensureEnvironmentIbl(
+    const std::filesystem::path& requestedPath) {
+  const auto restorePhysicalAtmosphere = [this]() {
+    if (!environmentLoaded_) return true;
+    return createDefaultIblResources();
+  };
+
+  if (requestedPath.empty()) {
+    failedEnvironmentPath_.clear();
+    return restorePhysicalAtmosphere();
+  }
+
   std::error_code error;
-  const auto workingDirectory = std::filesystem::current_path(error);
-  const std::array<std::filesystem::path, 2> candidates{{
-    (error ? executableDirectory() : workingDirectory) / "Assets" / "Environment" / "default.hdr",
-    executableDirectory() / "Assets" / "Environment" / "default.hdr"
-  }};
-  std::filesystem::path environmentPath;
-  for (const auto& candidate : candidates) {
-    error.clear();
-    if (std::filesystem::is_regular_file(candidate, error) && !error) {
-      environmentPath = candidate;
-      break;
+  std::filesystem::path environmentPath = requestedPath;
+  if (!environmentPath.is_absolute()) {
+    const auto workingDirectory = std::filesystem::current_path(error);
+    const auto base = error ? executableDirectory() : workingDirectory;
+    const std::array<std::filesystem::path, 2> candidates{{
+      base / environmentPath,
+      executableDirectory() / environmentPath
+    }};
+    environmentPath.clear();
+    for (const auto& candidate : candidates) {
+      error.clear();
+      if (std::filesystem::is_regular_file(candidate, error) && !error) {
+        environmentPath = candidate;
+        break;
+      }
     }
   }
-  if (environmentPath.empty()) return true;
+
+  if (environmentPath.empty()) {
+    if (failedEnvironmentPath_ != requestedPath) {
+      std::cerr << "HDR environment not found: " << requestedPath.string()
+                << ". Restoring the physical atmosphere IBL.\\n";
+      failedEnvironmentPath_ = requestedPath;
+    }
+    return restorePhysicalAtmosphere();
+  }
+
+  error.clear();
+  if (!std::filesystem::is_regular_file(environmentPath, error) || error) {
+    if (failedEnvironmentPath_ != requestedPath) {
+      std::cerr << "HDR environment is not a readable file: " << requestedPath.string()
+                << ". Restoring the physical atmosphere IBL.\\n";
+      failedEnvironmentPath_ = requestedPath;
+    }
+    return restorePhysicalAtmosphere();
+  }
+  failedEnvironmentPath_.clear();
+
   error.clear();
   const auto timestamp = std::filesystem::last_write_time(environmentPath, error);
-  if (error) return true;
+  if (error) {
+    std::cerr << "Could not read HDR environment modification time: "
+              << environmentPath.string() << '\\n';
+    return restorePhysicalAtmosphere();
+  }
   error.clear();
   const auto canonical = std::filesystem::weakly_canonical(environmentPath, error);
   if (!error) environmentPath = canonical;
@@ -1576,22 +1617,23 @@ bool VulkanContext::ensureEnvironmentIbl() {
   render::RadianceHdrImage source;
   std::string importError;
   if (!render::loadRadianceHdr(environmentPath, source, &importError)) {
-    std::cerr << "HDR environment import failed; keeping the previous IBL: "
-              << importError << '\n';
+    std::cerr << "HDR environment import failed; restoring physical atmosphere IBL: "
+              << importError << '\\n';
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
-    return true;
+    return restorePhysicalAtmosphere();
   }
+
   render::IblCpuMaps maps;
   render::IblGenerationSettings settings;
   if (!render::generateIblCpuMaps(source, maps, settings, &importError)) {
-    std::cerr << "HDR environment convolution failed; keeping the previous IBL: "
-              << importError << '\n';
+    std::cerr << "HDR environment convolution failed; restoring physical atmosphere IBL: "
+              << importError << '\\n';
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
-    return true;
+    return restorePhysicalAtmosphere();
   }
 
   TextureResource newEnvironment, newIrradiance, newPrefiltered, newBrdf;
@@ -1608,7 +1650,7 @@ bool VulkanContext::ensureEnvironmentIbl() {
     destroyTextureResource(newPrefiltered);
     destroyTextureResource(newIrradiance);
     destroyTextureResource(newEnvironment);
-    std::cerr << "Could not upload the generated HDR environment to the GPU; keeping the previous IBL.\n";
+    std::cerr << "Could not upload the generated HDR environment to the GPU; keeping the previous IBL.\\n";
     environmentTimestamp_ = timestamp;
     environmentResolvedPath_ = environmentPath;
     environmentTimestampValid_ = true;
@@ -1635,7 +1677,7 @@ bool VulkanContext::ensureEnvironmentIbl() {
   environmentResolvedPath_ = environmentPath;
   environmentTimestampValid_ = true;
   std::cout << "Loaded HDR environment and generated diffuse/specular IBL: "
-            << environmentPath.string() << '\n';
+            << environmentPath.string() << '\\n';
   return true;
 }
 
@@ -1709,6 +1751,9 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
   };
   data.shadowQualitySettings = {
     static_cast<float>(shadowSettings_.pcssFilterSamples), 0.0F, 0.0F, 0.0F
+  };
+  data.environmentSettings = {
+    environmentIntensity_, environmentRotationRadians_, 0.0F, 0.0F
   };
 
   void* mapped = nullptr;
@@ -3887,11 +3932,19 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
                               const render::ShadowSettings& shadowSettings,
                               const render::ScreenSpaceSettings& screenSpaceSettings,
                               const render::VolumetricCloudSettings& cloudSettings,
+                              const std::filesystem::path& environmentHdrPath,
+                              float environmentIntensity,float environmentRotationDegrees,
                               float elapsedSeconds) {
   if (!initialized_) return false;
   shadowSettings_ = render::sanitizeShadowSettings(shadowSettings);
   screenSpaceSettings_ = render::sanitizeScreenSpaceSettings(screenSpaceSettings);
   const auto safeCloudSettings = render::sanitizeCloudSettings(cloudSettings);
+  environmentIntensity_ = std::isfinite(environmentIntensity)
+    ? std::clamp(environmentIntensity, 0.0F, 8.0F) : 1.0F;
+  environmentRotationRadians_ = std::isfinite(environmentRotationDegrees)
+    ? std::clamp(environmentRotationDegrees, -180.0F, 180.0F) *
+        0.01745329251994329577F
+    : 0.0F;
 
   const std::uint32_t requestedShadowResolution =
     render::shadowResolutionForQuality(shadowSettings_);
@@ -4010,7 +4063,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
-  if (!ensureEnvironmentIbl()) return false;
+  if (!ensureEnvironmentIbl(environmentHdrPath)) return false;
 
   std::unordered_set<std::uint64_t> activeImportedIds;
   std::unordered_set<std::uint64_t> activeDrawIds{0}; // Reserved uniform data for the editor grid.
