@@ -289,7 +289,7 @@ void AssetProjectManager::workerLoop() {
     if (!task) continue;
 
     ScanResult result;
-    result.database = std::move(task->database);
+    result.database = task->database;
     result.projectGeneration = task->projectGeneration;
     result.eventRevision = task->eventRevision;
 
