@@ -10,6 +10,15 @@ layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   vec4 lightDirectionIntensity;
   vec4 lightColor;
   vec4 cameraPosition;
+  vec4 cameraForward;
+  mat4 lightViewProjection[4];
+  vec4 shadowCascadeSplits;
+  vec4 shadowCascadeTexelWorldSize;
+  vec4 shadowSettings;
+  vec4 surfaceParams;
+  vec4 shadowFilterSettings;
+  vec4 shadowQualitySettings;
+  vec4 environmentSettings;
 } lightData;
 layout(set = 0, binding = 7) uniform samplerCube environmentMap;
 
@@ -158,6 +167,14 @@ vec3 integrateVolumetricCloud(vec3 origin, vec3 rayDirection, vec3 skyRadiance,
   return max(skyRadiance * transmittance + cloudRadiance, vec3(0.0));
 }
 
+vec3 rotateEnvironmentDirection(vec3 direction,float radians) {
+  float c = cos(radians);
+  float s = sin(radians);
+  return vec3(c * direction.x - s * direction.z,
+              direction.y,
+              s * direction.x + c * direction.z);
+}
+
 void main() {
   const vec2 ndc = uv * 2.0 - 1.0;
   vec4 farPoint = sky.inverseViewProjection * vec4(ndc, 1.0, 1.0);
@@ -165,7 +182,11 @@ void main() {
     ? (farPoint.w < 0.0 ? -1.0e-6 : 1.0e-6) : farPoint.w;
   const vec3 cameraPosition = lightData.cameraPosition.xyz;
   const vec3 rayDirection = normalize(farPoint.xyz / farW - cameraPosition);
-  const vec3 skyRadiance = max(textureLod(environmentMap, rayDirection, 0.0).rgb, vec3(0.0));
+  const vec3 environmentDirection = rotateEnvironmentDirection(
+    rayDirection, lightData.environmentSettings.y);
+  const vec3 skyRadiance = max(
+    textureLod(environmentMap, environmentDirection, 0.0).rgb, vec3(0.0)) *
+    max(lightData.environmentSettings.x, 0.0);
   const vec3 sunDirection = normalize(-lightData.lightDirectionIntensity.xyz);
   const vec3 sunColor = max(lightData.lightColor.rgb, vec3(0.0)) *
                        max(lightData.lightDirectionIntensity.w, 0.0);
