@@ -1592,6 +1592,8 @@ bool VulkanContext::ensureEnvironmentIbl(
 
   if (requestedPath.empty()) {
     failedEnvironmentPath_.clear();
+    environmentTimestampValid_ = false;
+    environmentResolvedPath_.clear();
     return restorePhysicalAtmosphere();
   }
 
@@ -1652,10 +1654,13 @@ bool VulkanContext::ensureEnvironmentIbl(
   if (!render::loadRadianceHdr(environmentPath, source, &importError)) {
     std::cerr << "HDR environment import failed; restoring physical atmosphere IBL: "
               << importError << '\n';
-    environmentTimestamp_ = timestamp;
-    environmentResolvedPath_ = environmentPath;
-    environmentTimestampValid_ = true;
-    return restorePhysicalAtmosphere();
+    const bool restored = restorePhysicalAtmosphere();
+    if (restored) {
+      environmentTimestamp_ = timestamp;
+      environmentResolvedPath_ = environmentPath;
+      environmentTimestampValid_ = true;
+    }
+    return restored;
   }
 
   render::IblCpuMaps maps;
