@@ -468,14 +468,12 @@ bool AssetDatabase::refresh(const std::filesystem::path& assetRoot,
     for (const auto& entry : entries_) previousByKey.emplace(pathKey(entry.relativePath), &entry);
 
     // Existing paths keep their IDs even when their content changes.
-    std::set<std::string> usedPreviousPaths;
     std::set<std::string> usedIds;
     for (auto& entry : current) {
       const auto key=pathKey(entry.relativePath);
       const auto previous=previousByKey.find(key);
       if (previous==previousByKey.end()) continue;
       entry.id=previous->second->id;
-      usedPreviousPaths.insert(key);
       usedIds.insert(entry.id);
       if (entry.sizeBytes!=previous->second->sizeBytes ||
           entry.fnv1a64!=previous->second->fnv1a64) {
