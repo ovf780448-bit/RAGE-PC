@@ -318,9 +318,11 @@ if(BUILD_TESTING)
 
  add_executable(rage_asset_database_tests
   tests/AssetDatabaseTests.cpp
-  src/assets/AssetDatabase.cpp)
+  src/assets/AssetDatabase.cpp
+  src/assets/AssetDependencyResolver.cpp
+  src/assets/AssetCooker.cpp)
  target_include_directories(rage_asset_database_tests PRIVATE src)
- target_link_libraries(rage_asset_database_tests PRIVATE nlohmann_json::nlohmann_json)
+ target_link_libraries(rage_asset_database_tests PRIVATE nlohmann_json::nlohmann_json assimp::assimp)
  if(MSVC)
   target_compile_options(rage_asset_database_tests PRIVATE /W4 /permissive-)
  endif()
