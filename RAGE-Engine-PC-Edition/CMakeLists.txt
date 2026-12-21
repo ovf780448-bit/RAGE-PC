@@ -305,4 +305,14 @@ if(BUILD_TESTING)
   target_compile_options(rage_asset_dependency_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_model_asset_dependency_resolution COMMAND rage_asset_dependency_tests)
+
+ add_executable(rage_asset_cooker_tests
+  tests/AssetCookerTests.cpp
+  src/assets/AssetCooker.cpp)
+ target_include_directories(rage_asset_cooker_tests PRIVATE src)
+ target_link_libraries(rage_asset_cooker_tests PRIVATE nlohmann_json::nlohmann_json)
+ if(MSVC)
+  target_compile_options(rage_asset_cooker_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_asset_package_drift_diagnostics COMMAND rage_asset_cooker_tests)
 endif()
