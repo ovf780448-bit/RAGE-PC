@@ -1,5 +1,7 @@
 #include "assets/AssetDatabase.hpp"
 
+#include "assets/AssetDependencyResolver.hpp"
+
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -8,10 +10,12 @@
 #include <fstream>
 #include <iomanip>
 #include <map>
+#include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 namespace rage {
@@ -19,7 +23,8 @@ namespace {
 
 using Json = nlohmann::json;
 constexpr const char* kDatabaseFormat = "RAGE Asset Database";
-constexpr int kDatabaseVersion = 1;
+constexpr int kLegacyDatabaseVersion = 1;
+constexpr int kDatabaseVersion = 2;
 
 std::string lowerAscii(std::string value) {
   std::transform(value.begin(), value.end(), value.begin(),
@@ -41,6 +46,40 @@ bool safeRelativePath(const std::filesystem::path& path) {
   }
   const auto normalized = path.lexically_normal();
   return !normalized.empty() && normalized != ".";
+}
+
+bool validAssetId(const std::string& value) {
+  if (value.size() != 36U) return false;
+  for (std::size_t index = 0; index < value.size(); ++index) {
+    if (index == 8U || index == 13U || index == 18U || index == 23U) {
+      if (value[index] != '-') return false;
+    } else if (std::isxdigit(static_cast<unsigned char>(value[index])) == 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string makeAssetId() {
+  std::array<unsigned char, 16> bytes{};
+  std::random_device random;
+  for (auto& byte : bytes) byte = static_cast<unsigned char>(random());
+
+  // UUID v4 layout. IDs are identifiers, not security credentials.
+  bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0FU) | 0x40U);
+  bytes[8] = static_cast<unsigned char>((bytes[8] & 0x3FU) | 0x80U);
+
+  std::ostringstream formatted;
+  formatted << std::hex << std::nouppercase << std::setfill('0');
+  for (std::size_t index = 0; index < bytes.size(); ++index) {
+    if (index == 4U || index == 6U || index == 8U || index == 10U) formatted << '-';
+    formatted << std::setw(2) << static_cast<unsigned int>(bytes[index]);
+  }
+  return formatted.str();
+}
+
+std::string fingerprintKey(const AssetDatabaseEntry& entry) {
+  return entry.extension + '\n' + std::to_string(entry.sizeBytes) + '\n' + entry.fnv1a64;
 }
 
 bool validFingerprint(const std::string& value) {
@@ -86,6 +125,25 @@ bool fingerprintFile(const std::filesystem::path& path,
   sizeBytes = total;
   fingerprint = formatted.str();
   return true;
+}
+
+bool isModelExtension(const std::string& extension) {
+  static const std::set<std::string> supported{
+    ".3ds", ".abc", ".blend", ".dae", ".fbx", ".glb", ".gltf",
+    ".obj", ".ply", ".stl", ".usd", ".usdz", ".wrl", ".x3d"
+  };
+  return supported.contains(extension);
+}
+
+const char* dependencyKindName(AssetDependencyKind kind) {
+  switch (kind) {
+    case AssetDependencyKind::Model: return "model";
+    case AssetDependencyKind::Buffer: return "buffer";
+    case AssetDependencyKind::MaterialLibrary: return "material-library";
+    case AssetDependencyKind::Texture: return "texture";
+    case AssetDependencyKind::ExternalResource: return "external-resource";
+  }
+  return "external-resource";
 }
 
 bool writeJsonAtomically(const std::filesystem::path& databaseFile,
@@ -163,13 +221,19 @@ bool AssetDatabase::load(const std::filesystem::path& databaseFile,
     input >> document;
     if (!document.is_object() ||
         document.value("format", std::string{}) != kDatabaseFormat ||
-        document.value("version", 0) != kDatabaseVersion ||
+        !document.contains("version") || !document["version"].is_number_integer()) {
+      throw std::runtime_error("Asset database has an unsupported format or version.");
+    }
+
+    const int version = document["version"].get<int>();
+    if ((version != kLegacyDatabaseVersion && version != kDatabaseVersion) ||
         !document.contains("assets") || !document["assets"].is_array()) {
       throw std::runtime_error("Asset database has an unsupported format or version.");
     }
 
     std::vector<AssetDatabaseEntry> loaded;
     std::set<std::string> uniquePaths;
+    std::set<std::string> uniqueIds;
     loaded.reserve(document["assets"].size());
 
     for (const auto& value : document["assets"]) {
@@ -190,9 +254,25 @@ bool AssetDatabase::load(const std::filesystem::path& databaseFile,
       entry.sizeBytes = value["sizeBytes"].get<std::uintmax_t>();
       entry.fnv1a64 = lowerAscii(value["fnv1a64"].get<std::string>());
 
+      if (version == kDatabaseVersion) {
+        if (!value.contains("id") || !value["id"].is_string()) {
+          throw std::runtime_error("Asset database contains an asset without a persistent ID.");
+        }
+        entry.id = lowerAscii(value["id"].get<std::string>());
+      } else {
+        // One-time migration from the first database format.
+        entry.id = makeAssetId();
+      }
+
       if (!safeRelativePath(entry.relativePath)) {
         throw std::runtime_error("Asset database contains an unsafe relative path: " +
                                  entry.relativePath.string());
+      }
+      if (!validAssetId(entry.id)) {
+        throw std::runtime_error("Asset database contains an invalid asset ID.");
+      }
+      if (!uniqueIds.insert(entry.id).second) {
+        throw std::runtime_error("Asset database contains duplicate asset IDs.");
       }
       if (!validFingerprint(entry.fnv1a64)) {
         throw std::runtime_error("Asset database contains an invalid content fingerprint.");
@@ -207,10 +287,75 @@ bool AssetDatabase::load(const std::filesystem::path& databaseFile,
       loaded.push_back(std::move(entry));
     }
 
+    std::set<std::string> loadedIds;
+    for (const auto& entry : loaded) loadedIds.insert(entry.id);
+
+    std::vector<AssetDatabaseDependency> loadedDependencies;
+    std::set<std::tuple<std::string, std::string, std::string>> uniqueDependencies;
+    std::vector<AssetDatabaseDependencyIssue> loadedIssues;
+
+    if (version == kDatabaseVersion) {
+      if (!document.contains("dependencies") || !document["dependencies"].is_array() ||
+          !document.contains("dependencyIssues") || !document["dependencyIssues"].is_array()) {
+        throw std::runtime_error("Asset database dependency records are missing or invalid.");
+      }
+
+      for (const auto& value : document["dependencies"]) {
+        if (!value.is_object() ||
+            !value.contains("sourceAssetId") || !value["sourceAssetId"].is_string() ||
+            !value.contains("targetAssetId") || !value["targetAssetId"].is_string() ||
+            !value.contains("kind") || !value["kind"].is_string()) {
+          throw std::runtime_error("Asset database contains an invalid dependency record.");
+        }
+        AssetDatabaseDependency dependency{
+          lowerAscii(value["sourceAssetId"].get<std::string>()),
+          lowerAscii(value["targetAssetId"].get<std::string>()),
+          value["kind"].get<std::string>()
+        };
+        if (!loadedIds.contains(dependency.sourceAssetId) ||
+            !loadedIds.contains(dependency.targetAssetId) ||
+            dependency.sourceAssetId == dependency.targetAssetId ||
+            dependency.kind.empty()) {
+          throw std::runtime_error("Asset database dependency references an unknown or invalid asset.");
+        }
+        const auto key=std::make_tuple(
+          dependency.sourceAssetId,dependency.targetAssetId,dependency.kind);
+        if (!uniqueDependencies.insert(key).second) {
+          throw std::runtime_error("Asset database contains duplicate dependency records.");
+        }
+        loadedDependencies.push_back(std::move(dependency));
+      }
+
+      for (const auto& value : document["dependencyIssues"]) {
+        if (!value.is_object() ||
+            !value.contains("path") || !value["path"].is_string() ||
+            !value.contains("message") || !value["message"].is_string()) {
+          throw std::runtime_error("Asset database contains an invalid dependency diagnostic.");
+        }
+        AssetDatabaseDependencyIssue issue;
+        issue.assetPath=std::filesystem::u8path(value["path"].get<std::string>());
+        issue.message=value["message"].get<std::string>();
+        if (!safeRelativePath(issue.assetPath) || issue.message.empty()) {
+          throw std::runtime_error("Asset database contains an unsafe dependency diagnostic.");
+        }
+        loadedIssues.push_back(std::move(issue));
+      }
+    }
+
     std::sort(loaded.begin(), loaded.end(), [](const auto& left, const auto& right) {
       return pathKey(left.relativePath) < pathKey(right.relativePath);
     });
+    std::sort(loadedDependencies.begin(),loadedDependencies.end(),[](const auto& left,const auto& right){
+      return std::tie(left.sourceAssetId,left.targetAssetId,left.kind) <
+             std::tie(right.sourceAssetId,right.targetAssetId,right.kind);
+    });
+    std::sort(loadedIssues.begin(),loadedIssues.end(),[](const auto& left,const auto& right){
+      return pathKey(left.assetPath) < pathKey(right.assetPath);
+    });
+
     entries_ = std::move(loaded);
+    dependencies_ = std::move(loadedDependencies);
+    dependencyIssues_ = std::move(loadedIssues);
     if (error) error->clear();
     return true;
   } catch (const std::exception& exception) {
@@ -224,6 +369,7 @@ bool AssetDatabase::save(const std::filesystem::path& databaseFile,
   Json assets = Json::array();
   for (const auto& entry : entries_) {
     assets.push_back({
+      {"id", entry.id},
       {"path", entry.relativePath.generic_string()},
       {"extension", entry.extension},
       {"sizeBytes", entry.sizeBytes},
@@ -231,11 +377,30 @@ bool AssetDatabase::save(const std::filesystem::path& databaseFile,
     });
   }
 
+  Json dependencies = Json::array();
+  for (const auto& dependency : dependencies_) {
+    dependencies.push_back({
+      {"sourceAssetId", dependency.sourceAssetId},
+      {"targetAssetId", dependency.targetAssetId},
+      {"kind", dependency.kind}
+    });
+  }
+
+  Json dependencyIssues = Json::array();
+  for (const auto& issue : dependencyIssues_) {
+    dependencyIssues.push_back({
+      {"path", issue.assetPath.generic_string()},
+      {"message", issue.message}
+    });
+  }
+
   const Json document = {
     {"format", kDatabaseFormat},
     {"version", kDatabaseVersion},
     {"hash", "FNV-1a-64 (non-cryptographic)"},
-    {"assets", std::move(assets)}
+    {"assets", std::move(assets)},
+    {"dependencies", std::move(dependencies)},
+    {"dependencyIssues", std::move(dependencyIssues)}
   };
   return writeJsonAtomically(databaseFile, document, error);
 }
@@ -256,7 +421,7 @@ bool AssetDatabase::refresh(const std::filesystem::path& assetRoot,
     if (ec) throw std::runtime_error("Could not resolve asset database root: " + ec.message());
 
     std::vector<AssetDatabaseEntry> current;
-    std::map<std::string, AssetDatabaseEntry> currentByKey;
+    std::map<std::string, std::size_t> currentByKey;
 
     for (std::filesystem::recursive_directory_iterator it(canonicalRoot), end;
          it != end; it.increment(ec)) {
@@ -290,50 +455,141 @@ bool AssetDatabase::refresh(const std::filesystem::path& assetRoot,
       }
 
       const auto key = pathKey(entry.relativePath);
-      if (!currentByKey.emplace(key, entry).second) {
+      if (currentByKey.contains(key)) {
         throw std::runtime_error("Project contains paths that collide on Windows: " +
                                  entry.relativePath.string());
       }
+      currentByKey.emplace(key,current.size());
       current.push_back(std::move(entry));
     }
     if (ec) throw std::runtime_error("Could not finish scanning project assets: " + ec.message());
 
     std::map<std::string, const AssetDatabaseEntry*> previousByKey;
-    for (const auto& entry : entries_) {
-      previousByKey.emplace(pathKey(entry.relativePath), &entry);
-    }
+    for (const auto& entry : entries_) previousByKey.emplace(pathKey(entry.relativePath), &entry);
 
-    for (const auto& entry : current) {
-      const auto key = pathKey(entry.relativePath);
-      const auto previous = previousByKey.find(key);
-      if (previous == previousByKey.end()) {
-        changes.push_back({AssetDatabaseChangeKind::Added, entry.relativePath});
-      } else if (previous->second->sizeBytes != entry.sizeBytes ||
-                 previous->second->fnv1a64 != entry.fnv1a64) {
-        changes.push_back({AssetDatabaseChangeKind::Modified, entry.relativePath});
+    // Existing paths keep their IDs even when their content changes.
+    std::set<std::string> usedPreviousPaths;
+    std::set<std::string> usedIds;
+    for (auto& entry : current) {
+      const auto key=pathKey(entry.relativePath);
+      const auto previous=previousByKey.find(key);
+      if (previous==previousByKey.end()) continue;
+      entry.id=previous->second->id;
+      usedPreviousPaths.insert(key);
+      usedIds.insert(entry.id);
+      if (entry.sizeBytes!=previous->second->sizeBytes ||
+          entry.fnv1a64!=previous->second->fnv1a64) {
+        changes.push_back({AssetDatabaseChangeKind::Modified,entry.relativePath,{}});
       }
     }
 
-    std::set<std::string> currentKeys;
-    for (const auto& entry : current) currentKeys.insert(pathKey(entry.relativePath));
-    for (const auto& entry : entries_) {
-      if (!currentKeys.contains(pathKey(entry.relativePath))) {
-        changes.push_back({AssetDatabaseChangeKind::Removed, entry.relativePath});
+    // A unique byte-identical asset that moved or was renamed keeps its ID.
+    // Ambiguous identical files deliberately receive new IDs instead.
+    std::map<std::string,std::vector<const AssetDatabaseEntry*>> oldByFingerprint;
+    std::map<std::string,std::vector<std::size_t>> newByFingerprint;
+    for (const auto& previous : entries_) {
+      const auto key=pathKey(previous.relativePath);
+      if (!currentByKey.contains(key)) oldByFingerprint[fingerprintKey(previous)].push_back(&previous);
+    }
+    for (std::size_t index=0;index<current.size();++index) {
+      if (current[index].id.empty()) newByFingerprint[fingerprintKey(current[index])].push_back(index);
+    }
+
+    std::set<std::string> movedPreviousPaths;
+    for (const auto& [fingerprint,oldEntries] : oldByFingerprint) {
+      const auto newFound=newByFingerprint.find(fingerprint);
+      if (oldEntries.size()!=1U || newFound==newByFingerprint.end() ||
+          newFound->second.size()!=1U) continue;
+      auto& moved=current[newFound->second.front()];
+      const auto* previous=oldEntries.front();
+      if (usedIds.contains(previous->id)) continue;
+      moved.id=previous->id;
+      usedIds.insert(moved.id);
+      movedPreviousPaths.insert(pathKey(previous->relativePath));
+      changes.push_back({
+        AssetDatabaseChangeKind::Moved,moved.relativePath,previous->relativePath
+      });
+    }
+
+    for (auto& entry : current) {
+      if (!entry.id.empty()) continue;
+      do {
+        entry.id=makeAssetId();
+      } while (usedIds.contains(entry.id));
+      usedIds.insert(entry.id);
+      changes.push_back({AssetDatabaseChangeKind::Added,entry.relativePath,{}});
+    }
+
+    for (const auto& previous : entries_) {
+      const auto key=pathKey(previous.relativePath);
+      if (!currentByKey.contains(key) && !movedPreviousPaths.contains(key)) {
+        changes.push_back({AssetDatabaseChangeKind::Removed,previous.relativePath,{}});
       }
     }
 
     std::sort(current.begin(), current.end(), [](const auto& left, const auto& right) {
       return pathKey(left.relativePath) < pathKey(right.relativePath);
     });
-    std::sort(changes.begin(), changes.end(), [](const auto& left, const auto& right) {
-      const auto leftKey = pathKey(left.relativePath);
-      const auto rightKey = pathKey(right.relativePath);
-      if (leftKey != rightKey) return leftKey < rightKey;
-      return static_cast<int>(left.kind) < static_cast<int>(right.kind);
+
+    std::map<std::string,std::string> idByPath;
+    for (const auto& entry : current) idByPath.emplace(pathKey(entry.relativePath),entry.id);
+
+    std::vector<AssetDatabaseDependency> dependencies;
+    std::vector<AssetDatabaseDependencyIssue> dependencyIssues;
+    std::set<std::tuple<std::string,std::string,std::string>> uniqueDependencies;
+    AssetDependencyResolver resolver;
+
+    for (const auto& entry : current) {
+      if (!isModelExtension(entry.extension)) continue;
+
+      AssetDependencyReport report;
+      std::string resolveError;
+      if (!resolver.resolve(canonicalRoot / entry.relativePath,canonicalRoot,report,&resolveError)) {
+        dependencyIssues.push_back({
+          entry.relativePath,
+          resolveError.empty() ? "Could not resolve model dependencies." : resolveError
+        });
+        continue;
+      }
+
+      for (const auto& dependency : report.dependencies) {
+        const auto targetKey=pathKey(dependency.relativePath);
+        if (targetKey==pathKey(entry.relativePath)) continue;
+        const auto target=idByPath.find(targetKey);
+        if (target==idByPath.end()) {
+          dependencyIssues.push_back({
+            entry.relativePath,
+            "Resolved dependency is not indexed: " + dependency.relativePath.generic_string()
+          });
+          continue;
+        }
+
+        const std::string kind=dependencyKindName(dependency.kind);
+        const auto key=std::make_tuple(entry.id,target->second,kind);
+        if (uniqueDependencies.insert(key).second) {
+          dependencies.push_back({entry.id,target->second,kind});
+        }
+      }
+    }
+
+    std::sort(dependencies.begin(),dependencies.end(),[](const auto& left,const auto& right){
+      return std::tie(left.sourceAssetId,left.targetAssetId,left.kind) <
+             std::tie(right.sourceAssetId,right.targetAssetId,right.kind);
+    });
+    std::sort(dependencyIssues.begin(),dependencyIssues.end(),[](const auto& left,const auto& right){
+      return pathKey(left.assetPath) < pathKey(right.assetPath);
+    });
+    std::sort(changes.begin(),changes.end(),[](const auto& left,const auto& right){
+      const auto leftKey=pathKey(left.relativePath);
+      const auto rightKey=pathKey(right.relativePath);
+      if(leftKey!=rightKey) return leftKey<rightKey;
+      return static_cast<int>(left.kind)<static_cast<int>(right.kind);
     });
 
-    entries_ = std::move(current);
-    if (error) error->clear();
+    entries_=std::move(current);
+    dependencies_=std::move(dependencies);
+    dependencyIssues_=std::move(dependencyIssues);
+    if(error) error->clear();
     return true;
   } catch (const std::exception& exception) {
     changes.clear();
