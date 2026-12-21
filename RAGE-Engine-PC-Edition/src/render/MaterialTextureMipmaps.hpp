@@ -78,7 +78,11 @@ struct Rgba8MipChain {
     return fail("Texture mip semantic is invalid.");
   }
 
-  const std::uint64_t baseBytes = static_cast<std::uint64_t>(width) * height * 4ULL;
+  const std::uint64_t pixelCount = static_cast<std::uint64_t>(width) * height;
+  if (pixelCount > kMaximumMipBytes / 4ULL) {
+    return fail("Base texture exceeds the 512 MiB safety budget.");
+  }
+  const std::uint64_t baseBytes = pixelCount * 4ULL;
   if (baseBytes == 0ULL || baseBytes != basePixels.size()) {
     return fail("RGBA8 texture byte count does not match its dimensions.");
   }
@@ -107,11 +111,6 @@ struct Rgba8MipChain {
     output.pixels.insert(output.pixels.end(), basePixels.begin(), basePixels.end());
     output.levels.push_back({width, height, 0U, static_cast<std::size_t>(baseBytes)});
 
-    while (mipWidth > 1U || mipHeight > 1U) {
-      mipWidth = std::max(1U, mipWidth / 2U);
-      mipHeight = std::max(1U, mipHeight / 2U);
-    }
-
     std::uint32_t sourceWidth = width;
     std::uint32_t sourceHeight = height;
     while (sourceWidth > 1U || sourceHeight > 1U) {
@@ -128,9 +127,11 @@ struct Rgba8MipChain {
         const std::uint32_t yEnd = std::max(
           yBegin + 1U, (y + 1U) * sourceHeight / destinationHeight);
         for (std::uint32_t x = 0; x < destinationWidth; ++x) {
-          const std::uint32_t xBegin = x * sourceWidth / destinationWidth;
+          const std::uint32_t xBegin = static_cast<std::uint32_t>(
+            static_cast<std::uint64_t>(x) * sourceWidth / destinationWidth);
           const std::uint32_t xEnd = std::max(
-            xBegin + 1U, (x + 1U) * sourceWidth / destinationWidth);
+            xBegin + 1U, static_cast<std::uint32_t>(
+              static_cast<std::uint64_t>(x + 1U) * sourceWidth / destinationWidth));
 
           float sum[4]{0.0F, 0.0F, 0.0F, 0.0F};
           std::uint32_t sampleCount = 0U;
