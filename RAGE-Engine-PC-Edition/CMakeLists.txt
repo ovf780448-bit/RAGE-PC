@@ -133,7 +133,7 @@ add_library(rage_core
  src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp src/audio/AudioSystem.cpp
  src/network/UdpSocket.cpp src/localization/Localization.cpp src/debug/Profiler.cpp
- src/assets/AssetCooker.cpp src/assets/AssetDependencyResolver.cpp src/ui/UiSystem.cpp src/debug/Logger.cpp src/debug/CrashReporter.cpp)
+ src/assets/AssetCooker.cpp src/assets/AssetDependencyResolver.cpp src/assets/AssetDatabase.cpp src/ui/UiSystem.cpp src/debug/Logger.cpp src/debug/CrashReporter.cpp)
 add_dependencies(rage_core rage_shaders)
 target_include_directories(rage_core PUBLIC src)
 target_link_libraries(rage_core PUBLIC Vulkan::Vulkan glfw glm::glm rage_imgui nlohmann_json::nlohmann_json assimp::assimp rage_lua winmm ws2_32 dbghelp windowscodecs ole32 shell32)
@@ -315,4 +315,14 @@ if(BUILD_TESTING)
   target_compile_options(rage_asset_cooker_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_asset_package_drift_diagnostics COMMAND rage_asset_cooker_tests)
+
+ add_executable(rage_asset_database_tests
+  tests/AssetDatabaseTests.cpp
+  src/assets/AssetDatabase.cpp)
+ target_include_directories(rage_asset_database_tests PRIVATE src)
+ target_link_libraries(rage_asset_database_tests PRIVATE nlohmann_json::nlohmann_json)
+ if(MSVC)
+  target_compile_options(rage_asset_database_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_asset_database_change_tracking COMMAND rage_asset_database_tests)
 endif()
