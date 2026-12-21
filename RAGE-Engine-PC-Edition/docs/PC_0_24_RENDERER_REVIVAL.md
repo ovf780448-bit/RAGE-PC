@@ -143,6 +143,7 @@ Relevant source files:
 - Missing or invalid files fall back to the procedural atmosphere instead of leaving a stale environment active.
 - HDRI replacement and fallback release old Vulkan images only after the device is idle, avoiding resource leaks and use-after-free during environment changes.
 - The visible sky pass samples the same HDR environment cubemap used by PBR IBL, applies the same intensity and Y rotation, and composites the existing volumetric cloud ray marcher over that panorama. The sky descriptor uses the same per-frame draw uniform as the scene; its GLSL block mirrors the complete C++ std140 layout.
+- HDRI file existence/timestamp checks are throttled to once per second when the requested path has not changed; selecting a different path is processed immediately.
 
 The current HDR image decoder supports Radiance RGBE `.hdr`/`.rgbe`. OpenEXR is not yet supported by this importer, so choose the Radiance HDR download when sourcing an environment from an HDRI library.
 
