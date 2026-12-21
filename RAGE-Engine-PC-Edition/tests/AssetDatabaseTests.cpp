@@ -105,6 +105,14 @@ int main() {
             "Model must link to its material library by persistent ID.");
     require(hasDependency(database, modelId, textureId, "texture"),
             "Model must link to its texture by persistent ID.");
+    const auto directTextureDependents = database.dependentsOf(textureId, false);
+    const auto recursiveTextureDependents = database.dependentsOf(textureId, true);
+    require(directTextureDependents.size() == 1U &&
+            directTextureDependents.front() == modelId,
+            "Direct dependent lookup must return the model that uses the texture.");
+    require(recursiveTextureDependents.size() == 1U &&
+            recursiveTextureDependents.front() == modelId,
+            "Recursive dependent lookup must include the texture's model.");
     require(database.dependencyIssues().empty(),
             "A complete OBJ/MTL/texture chain must not produce dependency warnings.");
 
