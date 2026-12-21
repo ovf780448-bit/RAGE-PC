@@ -140,7 +140,7 @@ void AssetFileWatcher::run() noexcept {
     return;
   }
 
-  std::array<std::byte, 64U * 1024U> buffer{};
+  alignas(DWORD) std::array<std::byte, 64U * 1024U> buffer{};
   std::optional<std::filesystem::path> pendingRenameFrom;
 
   while (running_.load()) {
@@ -154,7 +154,7 @@ void AssetFileWatcher::run() noexcept {
       FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME |
       FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE |
       FILE_NOTIFY_CHANGE_CREATION,
-      &bytesTransferred, &overlapped, nullptr);
+      nullptr, &overlapped, nullptr);
 
     if (!requested && GetLastError() != ERROR_IO_PENDING) break;
 
