@@ -144,7 +144,10 @@ Relevant source files:
 - HDRI replacement and fallback release old Vulkan images only after the device is idle, avoiding resource leaks and use-after-free during environment changes.
 - The visible sky pass samples the same HDR environment cubemap used by PBR IBL, applies the same intensity and Y rotation, and composites the existing volumetric cloud ray marcher over that panorama. The sky descriptor uses the same per-frame draw uniform as the scene; its GLSL block mirrors the complete C++ std140 layout.
 - The sky uniform now receives the active scene directional light, so cloud self-shadowing, silver lining, direct PBR lighting and directional CSM use the same sun direction/color instead of a separate hard-coded default.
-- HDRI file existence/timestamp checks are throttled to once per second when the requested path has not changed; selecting a different path is processed immediately.
+- HDRI file existence/timestamp checks are throttled to once per second when the requested path and quality are unchanged; selecting a different path or quality is processed immediately.
+- Per-project IBL quality profiles are available and sanitized: Performance (64 px environment/prefilter, 8 px irradiance, 32 BRDF LUT, 32 samples), Balanced (128/16/128, 64 BRDF, 64 samples) and High (256/32/256, 128 BRDF, 128 samples).
+- Balanced preserves the previous default. Profile changes rebuild the selected HDRI or procedural atmosphere IBL once and are cached by path, file timestamp and profile; invalid profile values fall back to Balanced.
+- IBL convolution still runs synchronously on the render thread. High improves environment detail but can cause a visible pause while maps are regenerated; asynchronous CPU convolution and upload scheduling remain future work.
 
 The current HDR image decoder supports Radiance RGBE `.hdr`/`.rgbe`. OpenEXR is not yet supported by this importer, so choose the Radiance HDR download when sourcing an environment from an HDRI library.
 
@@ -152,7 +155,7 @@ The current HDR image decoder supports Radiance RGBE `.hdr`/`.rgbe`. OpenEXR is 
 - Create a repeatable photographic benchmark scene, starting with the kit's pool-at-sunset concept. Include close-up stone/concrete, painted metal, glass, wet ground and water.
 - Establish a small, licensed CC0 material/HDRI library from Poly Haven and/or ambientCG. Preserve LICENSE/source metadata with imported assets.
 - Add material validation views for base color, normal, metallic/roughness, AO and emissive maps; make color-space expectations explicit in import settings.
-- Improve HDRI quality controls: configurable environment/irradiance/prefilter resolution and sample budgets, plus asynchronous or background CPU IBL convolution so large HDRIs do not stall the first frame.
+- Move CPU HDRI decode/convolution to a cancellable background job and stage GPU uploads safely, so changing environments or quality profiles does not stall the viewport.
 - Evaluate texture compression and explicit texture-memory budgets before raising default resolution. Keep sensible lower-memory profiles.
 
 **Exit criteria:** the same reference scene demonstrates visibly better distance/oblique-angle material stability and correct PBR response; no mip seams or normal-map shading loss; automated mip tests and Windows CI pass; texture memory and frame time are recorded.
