@@ -1585,6 +1585,14 @@ void VulkanContext::destroyIblTextures() {
 
 bool VulkanContext::ensureEnvironmentIbl(
     const std::filesystem::path& requestedPath) {
+  const auto probeNow = std::chrono::steady_clock::now();
+  if (requestedPath == lastEnvironmentRequestedPath_ &&
+      probeNow < nextEnvironmentFileProbe_) {
+    return true;
+  }
+  lastEnvironmentRequestedPath_ = requestedPath;
+  nextEnvironmentFileProbe_ = probeNow + std::chrono::seconds(1);
+
   const auto restorePhysicalAtmosphere = [this]() {
     if (!environmentLoaded_) return true;
     return createDefaultIblResources();
