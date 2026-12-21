@@ -284,91 +284,163 @@ bool AssetCooker::cookDirectory(const std::filesystem::path& sourceRoot,
   }
 }
 
-bool AssetCooker::validatePackage(const std::filesystem::path& packageRoot,
+bool AssetCooker::inspectPackage(const std::filesystem::path& packageRoot,
+                                  AssetPackageValidationReport& report,
                                   std::string* error) const {
+  report = {};
   if (error) error->clear();
+
+  const auto addError = [&](std::string message) {
+    report.errors.push_back(std::move(message));
+  };
+  const auto finish = [&]() {
+    report.valid = report.manifestReadable &&
+      report.errors.empty() && report.missingFiles.empty() &&
+      report.modifiedFiles.empty() && report.unlistedFiles.empty();
+
+    if (error && !report.valid) {
+      if (!report.errors.empty()) {
+        *error = report.errors.front();
+      } else if (!report.missingFiles.empty()) {
+        *error = "Asset package file is missing: " + report.missingFiles.front().string();
+      } else if (!report.modifiedFiles.empty()) {
+        *error = "Asset package file differs from its manifest: " +
+                 report.modifiedFiles.front().string();
+      } else if (!report.unlistedFiles.empty()) {
+        *error = "Asset package contains an unlisted file: " +
+                 report.unlistedFiles.front().string();
+      } else {
+        *error = "Asset package is invalid.";
+      }
+    }
+    return report.valid;
+  };
+
   try {
     std::error_code ec;
     if (!std::filesystem::is_directory(packageRoot, ec) || ec) {
-      throw std::runtime_error("Asset package directory does not exist.");
+      addError("Asset package directory does not exist.");
+      return finish();
     }
-    if (hasSymlink(packageRoot, error)) {
-      throw std::runtime_error(error && !error->empty() ? *error : "Asset package contains a symbolic link.");
+
+    std::string symlinkError;
+    if (hasSymlink(packageRoot, &symlinkError)) {
+      addError(symlinkError.empty()
+        ? "Asset package contains a symbolic link." : symlinkError);
+      return finish();
     }
 
     const auto manifestPath = packageRoot / kManifestName;
     std::ifstream manifestInput(manifestPath, std::ios::binary);
-    if (!manifestInput) throw std::runtime_error("Asset package manifest is missing.");
-    Json manifest;
-    manifestInput >> manifest;
-
-    if (!manifest.is_object() || manifest.value("format", std::string{}) != "RAGE Asset Package" ||
-        manifest.value("version", 0) != 1 || !manifest.contains("files") ||
-        !manifest["files"].is_array()) {
-      throw std::runtime_error("Asset package manifest has an unsupported format or version.");
+    if (!manifestInput) {
+      addError("Asset package manifest is missing or unreadable.");
+      return finish();
     }
+
+    Json manifest;
+    try {
+      manifestInput >> manifest;
+    } catch (const std::exception& exception) {
+      addError("Could not parse asset package manifest: " + std::string(exception.what()));
+      return finish();
+    }
+
+    if (!manifest.is_object() ||
+        manifest.value("format", std::string{}) != "RAGE Asset Package" ||
+        manifest.value("version", 0) != 1 ||
+        !manifest.contains("files") || !manifest["files"].is_array()) {
+      addError("Asset package manifest has an unsupported format or version.");
+      return finish();
+    }
+    report.manifestReadable = true;
 
     std::set<std::string> uniquePaths;
     for (const auto& file : manifest["files"]) {
       if (!file.is_object() || !file.contains("path") || !file["path"].is_string() ||
-          !file.contains("sizeBytes") || !file.contains("fnv1a64") ||
-          !file["fnv1a64"].is_string()) {
-        throw std::runtime_error("Asset package manifest contains an invalid file record.");
+          !file.contains("sizeBytes") ||
+          !(file["sizeBytes"].is_number_unsigned() ||
+            (file["sizeBytes"].is_number_integer() &&
+             file["sizeBytes"].get<std::int64_t>() >= 0)) ||
+          !file.contains("fnv1a64") || !file["fnv1a64"].is_string()) {
+        addError("Asset package manifest contains an invalid file record.");
+        continue;
       }
+
       const auto relative = std::filesystem::u8path(file["path"].get<std::string>());
       if (!safeRelativePath(relative)) {
-        throw std::runtime_error("Asset package manifest contains an unsafe path.");
+        addError("Asset package manifest contains an unsafe path: " + relative.string());
+        continue;
       }
-      if (!uniquePaths.insert(normalizedPathKey(relative)).second) {
-        throw std::runtime_error("Asset package manifest contains a duplicate path.");
+
+      const std::string key = normalizedPathKey(relative);
+      if (!uniquePaths.insert(key).second) {
+        addError("Asset package manifest contains a duplicate path: " + relative.string());
+        continue;
       }
 
       const auto assetPath = packageRoot / relative;
       const auto status = std::filesystem::symlink_status(assetPath, ec);
       if (ec || std::filesystem::is_symlink(status) ||
           !std::filesystem::is_regular_file(status)) {
-        throw std::runtime_error("Asset package file is missing or is not a regular file: " + relative.string());
+        report.missingFiles.push_back(relative);
+        ec.clear();
+        continue;
+      }
+
+      std::uintmax_t actualSize = 0;
+      std::string actualHash;
+      std::string fingerprintError;
+      if (!calculateFingerprint(assetPath, actualSize, actualHash, &fingerprintError)) {
+        addError(fingerprintError.empty()
+          ? "Could not fingerprint packaged asset: " + relative.string()
+          : fingerprintError);
+        continue;
       }
 
       const auto expectedSize = file["sizeBytes"].get<std::uintmax_t>();
-      std::uintmax_t actualSize = 0;
-      std::string actualHash;
-      if (!calculateFingerprint(assetPath, actualSize, actualHash, error)) {
-        throw std::runtime_error(error && !error->empty() ? *error : "Could not read packaged asset.");
-      }
-      if (actualSize != expectedSize) {
-        throw std::runtime_error("Asset package file size mismatch: " + relative.string());
-      }
-      if (actualHash != file["fnv1a64"].get<std::string>()) {
-        throw std::runtime_error("Asset package checksum mismatch: " + relative.string());
+      const auto expectedHash = file["fnv1a64"].get<std::string>();
+      if (actualSize != expectedSize || actualHash != expectedHash) {
+        report.modifiedFiles.push_back(relative);
       }
     }
 
-    // A portable package is an exact file set: unlisted leftovers must not
-    // silently survive a re-cook or become undeclared runtime dependencies.
+    // A portable package is an exact file set. Report every undeclared file
+    // rather than stopping at the first stale or unexpected entry.
     for (std::filesystem::recursive_directory_iterator it(packageRoot), end;
          it != end; it.increment(ec)) {
-      if (ec) throw std::runtime_error("Could not enumerate asset package: " + ec.message());
+      if (ec) {
+        addError("Could not enumerate asset package: " + ec.message());
+        ec.clear();
+        break;
+      }
       const auto status = it->symlink_status(ec);
-      if (ec) throw std::runtime_error("Could not inspect packaged asset: " + ec.message());
+      if (ec) {
+        addError("Could not inspect packaged asset: " + ec.message());
+        ec.clear();
+        continue;
+      }
       if (std::filesystem::is_directory(status)) continue;
       if (!std::filesystem::is_regular_file(status)) {
-        throw std::runtime_error("Asset package contains a non-regular file: " + it->path().string());
+        addError("Asset package contains a non-regular file: " + it->path().string());
+        continue;
       }
+
       const auto relative = it->path().lexically_relative(packageRoot);
       if (relative == kManifestName) continue;
       if (!uniquePaths.contains(normalizedPathKey(relative))) {
-        throw std::runtime_error("Asset package contains an unlisted file: " + relative.string());
+        report.unlistedFiles.push_back(relative);
       }
     }
-    if (ec) throw std::runtime_error("Could not enumerate asset package: " + ec.message());
-
-    if (error) error->clear();
-    return true;
   } catch (const std::exception& exception) {
-    if (error) *error = exception.what();
-    return false;
+    addError(exception.what());
   }
+
+  return finish();
 }
 
+bool AssetCooker::validatePackage(const std::filesystem::path& packageRoot,
+                                  std::string* error) const {
+  AssetPackageValidationReport report;
+  return inspectPackage(packageRoot, report, error);
+}
 } // namespace rage
