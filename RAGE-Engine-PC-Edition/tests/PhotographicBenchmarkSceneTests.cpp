@@ -1,5 +1,7 @@
 #include "scene/Scene.hpp"
 
+#include <glm/geometric.hpp>
+
 #include <cmath>
 #include <filesystem>
 #include <iostream>
