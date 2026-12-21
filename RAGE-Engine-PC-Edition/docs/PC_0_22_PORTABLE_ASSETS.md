@@ -77,3 +77,16 @@ The dedicated `rage_model_asset_dependency_resolution` CTest verifies glTF buffe
 The Models tab now resolves a selected model before importing it into the scene. A dependency preview lists each discovered local file and its role. If the selected model's dependencies live above or outside its containing folder, the user can choose a broader source root and resolve again.
 
 The **Package + Import** action stages the model and discovered files, cooks them into a unique directory under `Assets/Models`, validates the generated manifest through the existing cooker, and imports the packaged model path into the active scene. On scene-import failure, the newly created package directory is removed so a broken import does not leave an orphaned asset folder.
+
+
+## Project Asset Database — initial implementation
+
+- The Content Browser exposes **Scan Asset Database** for the active project.
+- The scan recursively indexes regular files under the project's \`Assets/\` directory.
+- Each record stores a project-relative path, lowercase extension, byte size and FNV-1a 64-bit content fingerprint.
+- A scan compares the current files with the previous snapshot and reports **Added**, **Modified** and **Removed** paths.
+- The persisted index is stored outside the scanned asset tree at \`.rage/asset-database.json\`.
+- A failed scan does not replace the last known-good in-memory snapshot. Symbolic links, non-regular files and Windows case-insensitive path collisions are rejected.
+- The database uses a versioned JSON format and writes through a temporary file with a backup fallback.
+
+This is the first Asset Database slice, not the finished import manager. It does not yet generate stable GUIDs, watch the filesystem continuously, track dependencies between assets, or reimport changed files automatically. Those are the next integration steps.
