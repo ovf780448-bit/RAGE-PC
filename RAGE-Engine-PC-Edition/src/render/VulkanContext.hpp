@@ -76,7 +76,7 @@ private:
                        std::uint32_t height,std::uint32_t layers,std::uint32_t mipLevels,
                        bool cube,TextureResource& texture);
  void destroyIblTextures();
- bool createTextureFromRgba(std::span<const std::uint8_t> pixels,std::uint32_t width,
+ bool createTextureFromRgba(std::vector<std::uint8_t> pixels,std::uint32_t width,
                             std::uint32_t height,render::MaterialMipSemantic semantic,
                             TextureResource& texture);
  const TextureResource& resolveMaterialTexture(
