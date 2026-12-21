@@ -202,7 +202,7 @@ bool validSettings(const IblGenerationSettings& settings) {
 } // namespace
 
 IblGenerationSettings iblSettingsForQuality(IblQualityPreset quality) noexcept {
-  switch (quality) {
+  switch (sanitizeIblQualityPreset(quality)) {
     case IblQualityPreset::Performance:
       return {64U, 8U, 64U, 7U, 32U, 32U};
     case IblQualityPreset::High:
