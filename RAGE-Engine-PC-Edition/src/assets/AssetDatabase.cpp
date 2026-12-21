@@ -596,4 +596,29 @@ bool AssetDatabase::refresh(const std::filesystem::path& assetRoot,
   }
 }
 
+
+std::vector<std::string> AssetDatabase::dependentsOf(
+    const std::string& assetId, bool transitive) const {
+  std::vector<std::string> result;
+  if (assetId.empty()) return result;
+
+  std::set<std::string> visited;
+  std::vector<std::string> pending{assetId};
+  visited.insert(assetId);
+
+  for (std::size_t cursor = 0; cursor < pending.size(); ++cursor) {
+    const auto& targetId = pending[cursor];
+    for (const auto& dependency : dependencies_) {
+      if (dependency.targetAssetId != targetId ||
+          !visited.insert(dependency.sourceAssetId).second) continue;
+
+      result.push_back(dependency.sourceAssetId);
+      if (transitive) pending.push_back(dependency.sourceAssetId);
+    }
+  }
+
+  std::sort(result.begin(), result.end());
+  return result;
+}
+
 } // namespace rage
