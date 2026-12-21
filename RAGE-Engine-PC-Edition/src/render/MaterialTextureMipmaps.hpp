@@ -1,0 +1,213 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace rage::render {
+
+enum class MaterialMipSemantic : std::uint8_t {
+  SrgbColor = 0,
+  LinearData = 1,
+  NormalMap = 2
+};
+
+struct Rgba8MipLevel {
+  std::uint32_t width{0};
+  std::uint32_t height{0};
+  std::size_t byteOffset{0};
+  std::size_t byteSize{0};
+};
+
+struct Rgba8MipChain {
+  std::vector<std::uint8_t> pixels;
+  std::vector<Rgba8MipLevel> levels;
+};
+
+[[nodiscard]] inline std::size_t rgba8MipLevelCount(std::uint32_t width,
+                                                     std::uint32_t height) {
+  if (width == 0U || height == 0U) return 0U;
+  std::size_t count = 1U;
+  while (width > 1U || height > 1U) {
+    width = std::max(1U, width / 2U);
+    height = std::max(1U, height / 2U);
+    ++count;
+  }
+  return count;
+}
+
+[[nodiscard]] inline float srgbByteToLinear(std::uint8_t value) {
+  const float encoded = static_cast<float>(value) / 255.0F;
+  return encoded <= 0.04045F
+    ? encoded / 12.92F
+    : std::pow((encoded + 0.055F) / 1.055F, 2.4F);
+}
+
+[[nodiscard]] inline std::uint8_t linearToSrgbByte(float value) {
+  value = std::clamp(value, 0.0F, 1.0F);
+  const float encoded = value <= 0.0031308F
+    ? value * 12.92F
+    : 1.055F * std::pow(value, 1.0F / 2.4F) - 0.055F;
+  return static_cast<std::uint8_t>(std::clamp(
+    std::lround(encoded * 255.0F), 0L, 255L));
+}
+
+[[nodiscard]] inline bool buildRgba8MipChain(
+    std::span<const std::uint8_t> basePixels,
+    std::uint32_t width,
+    std::uint32_t height,
+    MaterialMipSemantic semantic,
+    Rgba8MipChain& output,
+    std::string* error = nullptr) {
+  constexpr std::uint64_t kMaximumMipBytes = 512ULL * 1024ULL * 1024ULL;
+  output = {};
+
+  const auto fail = [error](const char* message) {
+    if (error) *error = message;
+    return false;
+  };
+
+  if (width == 0U || height == 0U) return fail("Texture dimensions must be non-zero.");
+  if (static_cast<std::uint32_t>(semantic) >
+      static_cast<std::uint32_t>(MaterialMipSemantic::NormalMap)) {
+    return fail("Texture mip semantic is invalid.");
+  }
+
+  const std::uint64_t baseBytes = static_cast<std::uint64_t>(width) * height * 4ULL;
+  if (baseBytes == 0ULL || baseBytes != basePixels.size()) {
+    return fail("RGBA8 texture byte count does not match its dimensions.");
+  }
+
+  std::uint64_t totalBytes = baseBytes;
+  std::uint32_t mipWidth = width;
+  std::uint32_t mipHeight = height;
+  while (mipWidth > 1U || mipHeight > 1U) {
+    mipWidth = std::max(1U, mipWidth / 2U);
+    mipHeight = std::max(1U, mipHeight / 2U);
+    const std::uint64_t levelBytes =
+      static_cast<std::uint64_t>(mipWidth) * mipHeight * 4ULL;
+    if (levelBytes > kMaximumMipBytes - totalBytes) {
+      return fail("Generated texture mip chain exceeds the 512 MiB safety budget.");
+    }
+    totalBytes += levelBytes;
+  }
+
+  if (totalBytes > std::numeric_limits<std::size_t>::max()) {
+    return fail("Generated texture mip chain exceeds addressable memory.");
+  }
+
+  try {
+    output.pixels.reserve(static_cast<std::size_t>(totalBytes));
+    output.levels.reserve(rgba8MipLevelCount(width, height));
+    output.pixels.insert(output.pixels.end(), basePixels.begin(), basePixels.end());
+    output.levels.push_back({width, height, 0U, static_cast<std::size_t>(baseBytes)});
+
+    while (mipWidth > 1U || mipHeight > 1U) {
+      mipWidth = std::max(1U, mipWidth / 2U);
+      mipHeight = std::max(1U, mipHeight / 2U);
+    }
+
+    std::uint32_t sourceWidth = width;
+    std::uint32_t sourceHeight = height;
+    while (sourceWidth > 1U || sourceHeight > 1U) {
+      const std::uint32_t destinationWidth = std::max(1U, sourceWidth / 2U);
+      const std::uint32_t destinationHeight = std::max(1U, sourceHeight / 2U);
+      const auto& sourceLevel = output.levels.back();
+      const std::size_t destinationOffset = output.pixels.size();
+      const std::size_t destinationBytes =
+        static_cast<std::size_t>(destinationWidth) * destinationHeight * 4U;
+      output.pixels.resize(destinationOffset + destinationBytes);
+
+      for (std::uint32_t y = 0; y < destinationHeight; ++y) {
+        const std::uint32_t yBegin = y * sourceHeight / destinationHeight;
+        const std::uint32_t yEnd = std::max(
+          yBegin + 1U, (y + 1U) * sourceHeight / destinationHeight);
+        for (std::uint32_t x = 0; x < destinationWidth; ++x) {
+          const std::uint32_t xBegin = x * sourceWidth / destinationWidth;
+          const std::uint32_t xEnd = std::max(
+            xBegin + 1U, (x + 1U) * sourceWidth / destinationWidth);
+
+          float sum[4]{0.0F, 0.0F, 0.0F, 0.0F};
+          std::uint32_t sampleCount = 0U;
+          for (std::uint32_t sy = yBegin; sy < yEnd; ++sy) {
+            for (std::uint32_t sx = xBegin; sx < xEnd; ++sx) {
+              const std::size_t sourceIndex = sourceLevel.byteOffset +
+                (static_cast<std::size_t>(sy) * sourceWidth + sx) * 4U;
+              const auto* sample = output.pixels.data() + sourceIndex;
+              if (semantic == MaterialMipSemantic::NormalMap) {
+                sum[0] += static_cast<float>(sample[0]) / 127.5F - 1.0F;
+                sum[1] += static_cast<float>(sample[1]) / 127.5F - 1.0F;
+                sum[2] += static_cast<float>(sample[2]) / 127.5F - 1.0F;
+              } else if (semantic == MaterialMipSemantic::SrgbColor) {
+                sum[0] += srgbByteToLinear(sample[0]);
+                sum[1] += srgbByteToLinear(sample[1]);
+                sum[2] += srgbByteToLinear(sample[2]);
+              } else {
+                sum[0] += static_cast<float>(sample[0]) / 255.0F;
+                sum[1] += static_cast<float>(sample[1]) / 255.0F;
+                sum[2] += static_cast<float>(sample[2]) / 255.0F;
+              }
+              sum[3] += static_cast<float>(sample[3]) / 255.0F;
+              ++sampleCount;
+            }
+          }
+
+          const float inverseCount = 1.0F / static_cast<float>(sampleCount);
+          const std::size_t destinationIndex = destinationOffset +
+            (static_cast<std::size_t>(y) * destinationWidth + x) * 4U;
+          if (semantic == MaterialMipSemantic::NormalMap) {
+            float nx = sum[0] * inverseCount;
+            float ny = sum[1] * inverseCount;
+            float nz = sum[2] * inverseCount;
+            const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (length > 1.0e-6F) {
+              nx /= length;
+              ny /= length;
+              nz /= length;
+            } else {
+              nx = 0.0F;
+              ny = 0.0F;
+              nz = 1.0F;
+            }
+            output.pixels[destinationIndex + 0U] = static_cast<std::uint8_t>(
+              std::clamp(std::lround((nx * 0.5F + 0.5F) * 255.0F), 0L, 255L));
+            output.pixels[destinationIndex + 1U] = static_cast<std::uint8_t>(
+              std::clamp(std::lround((ny * 0.5F + 0.5F) * 255.0F), 0L, 255L));
+            output.pixels[destinationIndex + 2U] = static_cast<std::uint8_t>(
+              std::clamp(std::lround((nz * 0.5F + 0.5F) * 255.0F), 0L, 255L));
+          } else {
+            for (std::size_t channel = 0; channel < 3U; ++channel) {
+              const float average = sum[channel] * inverseCount;
+              output.pixels[destinationIndex + channel] =
+                semantic == MaterialMipSemantic::SrgbColor
+                  ? linearToSrgbByte(average)
+                  : static_cast<std::uint8_t>(std::clamp(
+                      std::lround(average * 255.0F), 0L, 255L));
+            }
+          }
+          output.pixels[destinationIndex + 3U] = static_cast<std::uint8_t>(
+            std::clamp(std::lround(sum[3] * inverseCount * 255.0F), 0L, 255L));
+        }
+      }
+
+      output.levels.push_back({
+        destinationWidth, destinationHeight, destinationOffset, destinationBytes
+      });
+      sourceWidth = destinationWidth;
+      sourceHeight = destinationHeight;
+    }
+  } catch (const std::bad_alloc&) {
+    output = {};
+    return fail("Not enough memory to generate the texture mip chain.");
+  }
+
+  if (error) error->clear();
+  return true;
+}
+
+} // namespace rage::render
