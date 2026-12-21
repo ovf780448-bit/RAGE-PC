@@ -4177,6 +4177,11 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
   gridInstance.entityId = 0;
   gridInstance.material.shadingModel = ShadingModel::Unlit;
   gridInstance.material.baseColor = glm::vec4(1.0F);
+  // The reserved sky descriptor reuses this uniform buffer. Mirror the active
+  // scene light here so volumetric clouds, object shading and CSM share one sun.
+  gridInstance.directionalLight = instances.empty()
+    ? DirectionalLightComponent{}
+    : instances.front().directionalLight;
   if (!ensureDrawUniformResources(gridInstance.entityId) ||
       !updateDrawUniform(gridInstance, currentFrame_) ||
       !updateDrawTextureDescriptors(gridInstance, currentFrame_)) {
