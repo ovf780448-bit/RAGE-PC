@@ -255,6 +255,13 @@ if(BUILD_TESTING)
  endif()
  add_test(NAME rage_volumetric_cloud_settings COMMAND rage_cloud_settings_tests)
 
+ add_executable(rage_material_texture_mipmap_tests tests/MaterialTextureMipmapsTests.cpp)
+ target_include_directories(rage_material_texture_mipmap_tests PRIVATE src)
+ if(MSVC)
+  target_compile_options(rage_material_texture_mipmap_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_material_texture_mipmaps COMMAND rage_material_texture_mipmap_tests)
+
  add_executable(rage_cloud_noise_tests tests/CloudNoiseDataTests.cpp)
  target_include_directories(rage_cloud_noise_tests PRIVATE src)
  if(MSVC)
