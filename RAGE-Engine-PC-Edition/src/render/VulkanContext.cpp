@@ -4006,6 +4006,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
   shadowSettings_ = render::sanitizeShadowSettings(shadowSettings);
   screenSpaceSettings_ = render::sanitizeScreenSpaceSettings(screenSpaceSettings);
   const auto safeCloudSettings = render::sanitizeCloudSettings(cloudSettings);
+  const auto safeIblQuality = render::sanitizeIblQualityPreset(environmentIblQuality);
   environmentIntensity_ = std::isfinite(environmentIntensity)
     ? std::clamp(environmentIntensity, 0.0F, 8.0F) : 1.0F;
   environmentRotationRadians_ = std::isfinite(environmentRotationDegrees)
@@ -4130,7 +4131,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
 
   if (!checkVk(vkWaitForFences(device_, 1, &inFlightFences_[currentFrame_], VK_TRUE,
                                std::numeric_limits<std::uint64_t>::max()), "vkWaitForFences")) return false;
-  if (!ensureEnvironmentIbl(environmentHdrPath, environmentIblQuality)) return false;
+  if (!ensureEnvironmentIbl(environmentHdrPath, safeIblQuality)) return false;
 
   std::unordered_set<std::uint64_t> activeImportedIds;
   std::unordered_set<std::uint64_t> activeDrawIds{0}; // Reserved uniform data for the editor grid.
