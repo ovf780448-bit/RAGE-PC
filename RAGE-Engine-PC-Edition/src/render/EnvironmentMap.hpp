@@ -17,6 +17,12 @@ struct RadianceHdrImage {
   [[nodiscard]] glm::vec3 sample(glm::vec3 direction) const;
 };
 
+enum class IblQualityPreset : std::uint8_t {
+  Performance = 0,
+  Balanced = 1,
+  High = 2
+};
+
 struct IblGenerationSettings {
   std::uint32_t environmentSize{128};
   std::uint32_t irradianceSize{16};
@@ -25,6 +31,9 @@ struct IblGenerationSettings {
   std::uint32_t brdfSize{64};
   std::uint32_t sampleCount{64};
 };
+
+[[nodiscard]] IblGenerationSettings iblSettingsForQuality(
+  IblQualityPreset quality) noexcept;
 
 struct IblCpuMaps {
   std::uint32_t environmentSize{0};
