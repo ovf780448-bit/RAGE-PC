@@ -260,8 +260,8 @@ int main() {
       std::ifstream input(portableScenePath);
       input >> portableJson;
     }
-    require(portableJson.value("version", 0) == 9,
-            "New scenes must use serialization version 9.");
+    require(portableJson.value("version", 0) == 10,
+            "New scenes must use serialization version 10.");
     bool sawPortableModelReference = false;
     bool sawPortableTextureReference = false;
     for (auto& entity : portableJson["entities"]) {
@@ -276,9 +276,9 @@ int main() {
       }
     }
     require(sawPortableModelReference,
-            "Scene version 9 must store model references relative to the scene.");
+            "Scene version 10 must preserve scene-relative model references.");
     require(sawPortableTextureReference,
-            "Scene version 9 must store material texture references relative to the scene.");
+            "Scene version 10 must preserve scene-relative material texture references.");
 
     // Older version 8 scenes keep their absolute path interpretation.
     auto legacyJson = portableJson;
@@ -306,9 +306,9 @@ int main() {
     rage::Scene movedScene;
     const fs::path movedScenePath = movedProject / "Scenes" / "Portable.ragescene";
     requireWithError([&] { return movedScene.load(movedScenePath,&error); },
-                     error, "Loading moved version 9 project failed");
+                     error, "Loading moved version 10 project failed");
     require(meshCount(movedScene) == 1U,
-            "Moved version 9 project must reload imported geometry.");
+            "Moved version 10 project must reload imported geometry.");
     bool foundMovedModel = false;
     bool foundMovedTexture = false;
     for (const auto& entity : movedScene.entities()) {
