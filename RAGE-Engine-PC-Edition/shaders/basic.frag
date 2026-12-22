@@ -182,16 +182,20 @@ float calculateLocalSpotShadow(int shadowIndex, vec3 geometricNormal, vec3 light
   float ndotl = max(dot(normalize(geometricNormal), normalize(lightDirectionToLight)), 0.0);
   float depthBias = max(0.00045, 0.0022 * (1.0 - ndotl));
   vec2 texel = 1.0 / vec2(textureSize(localSpotShadowMap, 0).xy);
+  int filterRadius = clamp(int(drawData.shadowQualitySettings.y + 0.5), 0, 2);
+  int sampleCount = 0;
   float shadow = 0.0;
-  for (int y = -1; y <= 1; ++y) {
-    for (int x = -1; x <= 1; ++x) {
+  for (int y = -2; y <= 2; ++y) {
+    for (int x = -2; x <= 2; ++x) {
+      if (abs(x) > filterRadius || abs(y) > filterRadius) continue;
       vec2 sampleUv = uv + vec2(float(x), float(y)) * texel;
       float storedDepth = texture(localSpotShadowMap,
                                   vec3(sampleUv, float(shadowIndex))).r;
       shadow += q.z - depthBias > storedDepth ? 1.0 : 0.0;
+      ++sampleCount;
     }
   }
-  return shadow / 9.0;
+  return shadow / float(max(sampleCount, 1));
 }
 
 float calculateLocalPointShadow(int shadowIndex, vec3 geometricNormal,
@@ -221,16 +225,20 @@ float calculateLocalPointShadow(int shadowIndex, vec3 geometricNormal,
                         normalize(lightDirectionToLight)), 0.0);
   float depthBias = max(0.00055, 0.0025 * (1.0 - ndotl));
   vec2 texel = 1.0 / vec2(textureSize(localPointShadowMap, 0).xy);
+  int filterRadius = clamp(int(drawData.shadowQualitySettings.y + 0.5), 0, 2);
+  int sampleCount = 0;
   float shadow = 0.0;
-  for (int y = -1; y <= 1; ++y) {
-    for (int x = -1; x <= 1; ++x) {
+  for (int y = -2; y <= 2; ++y) {
+    for (int x = -2; x <= 2; ++x) {
+      if (abs(x) > filterRadius || abs(y) > filterRadius) continue;
       vec2 sampleUv = uv + vec2(float(x), float(y)) * texel;
       float storedDepth = texture(localPointShadowMap,
                                   vec3(sampleUv, float(layer))).r;
       shadow += q.z - depthBias > storedDepth ? 1.0 : 0.0;
+      ++sampleCount;
     }
   }
-  return shadow / 9.0;
+  return shadow / float(max(sampleCount, 1));
 }
 
 vec3 cascadeDebugColor(int cascade){

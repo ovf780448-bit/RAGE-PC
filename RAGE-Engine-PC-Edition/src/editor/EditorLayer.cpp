@@ -803,6 +803,7 @@ void EditorLayer::saveProjectSettings() {
         {"filter", static_cast<std::uint32_t>(shadowSettings_.filter)},
         {"customResolution", shadowSettings_.customResolution},
         {"pcfRadius", shadowSettings_.pcfRadius},
+        {"localPcfRadius", shadowSettings_.localPcfRadius},
         {"pcssLightSize", shadowSettings_.pcssLightSize},
         {"pcssBlockerSamples", shadowSettings_.pcssBlockerSamples},
         {"pcssFilterSamples", shadowSettings_.pcssFilterSamples},
@@ -881,6 +882,7 @@ void EditorLayer::loadProjectSettings() {
       shadow.value("filter", static_cast<std::uint32_t>(shadowSettings_.filter)));
     shadowSettings_.customResolution = shadow.value("customResolution", shadowSettings_.customResolution);
     shadowSettings_.pcfRadius = shadow.value("pcfRadius", shadowSettings_.pcfRadius);
+    shadowSettings_.localPcfRadius = shadow.value("localPcfRadius", shadowSettings_.localPcfRadius);
     shadowSettings_.pcssLightSize = shadow.value("pcssLightSize", shadowSettings_.pcssLightSize);
     shadowSettings_.pcssBlockerSamples = shadow.value("pcssBlockerSamples", shadowSettings_.pcssBlockerSamples);
     shadowSettings_.pcssFilterSamples = shadow.value("pcssFilterSamples", shadowSettings_.pcssFilterSamples);
@@ -1650,6 +1652,16 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
                           render::shadowResolutionForQuality(shadowSettings_));
       ImGui::TextDisabled("CSM uses stable texel snapping and per-cascade caster depth fitting.");
       if (ImGui::Button("Reset CSM Settings")) shadowSettings_ = render::ShadowSettings{};
+
+      ImGui::Separator();
+      ImGui::TextDisabled("LOCAL POINT + SPOT SHADOWS");
+      int localPcfRadius = static_cast<int>(shadowSettings_.localPcfRadius);
+      if (ImGui::SliderInt("Local Shadow PCF Radius", &localPcfRadius, 0, 2)) {
+        shadowSettings_.localPcfRadius =
+          render::sanitizeLocalShadowPcfRadius(static_cast<std::uint32_t>(localPcfRadius));
+        preserveCustomShadowResolution();
+      }
+      ImGui::TextDisabled("0 = 1 tap, 1 = 9 taps, 2 = 25 taps per shadowed local light.");
 
       ImGui::Separator();
       ImGui::TextDisabled("SCREEN-SPACE REFLECTIONS");

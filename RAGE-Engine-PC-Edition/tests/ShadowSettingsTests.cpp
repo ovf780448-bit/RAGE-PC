@@ -51,21 +51,28 @@ int main() {
 
   ShadowSettings preset{};
   applyShadowQualityPreset(preset, ShadowQualityPreset::Low);
+  require(preset.localPcfRadius == 0U,
+          "Low preset must minimize local-light shadow filtering.");
   require(shadowResolutionForQuality(preset) == 1024U,
           "Low preset must use a 1024 map per cascade.");
   applyShadowQualityPreset(preset, ShadowQualityPreset::Medium);
+  require(preset.localPcfRadius == 1U,
+          "Medium preset must use a balanced local shadow filter.");
   require(shadowResolutionForQuality(preset) == 2048U,
           "Medium preset must use a 2048 map per cascade.");
   applyShadowQualityPreset(preset, ShadowQualityPreset::Ultra);
   require(shadowResolutionForQuality(preset) == 4096U &&
           preset.filter == ShadowFilter::PCSS && preset.pcssFilterSamples == 32U,
           "Ultra preset must enable high-sample PCSS at 4096 resolution.");
+  require(preset.localPcfRadius == 2U,
+          "Ultra preset must use the maximum local shadow PCF radius.");
   preset.pcfRadius = 99U;
+  preset.localPcfRadius = 99U;
   preset.pcssLightSize = std::numeric_limits<float>::infinity();
   preset.pcssBlockerSamples = 1U;
   preset = sanitizeShadowSettings(preset);
-  require(preset.pcfRadius == 3U && preset.pcssLightSize == 4.0F &&
-          preset.pcssBlockerSamples == 4U,
+  require(preset.pcfRadius == 3U && preset.localPcfRadius == 2U &&
+          preset.pcssLightSize == 4.0F && preset.pcssBlockerSamples == 4U,
           "Shadow filter controls must be clamped to safe ranges.");
 
   std::cout << "PASS: four-cascade shadow settings and split distribution\n";

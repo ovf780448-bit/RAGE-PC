@@ -1855,7 +1855,8 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
     static_cast<float>(shadowSettings_.pcssBlockerSamples)
   };
   data.shadowQualitySettings = {
-    static_cast<float>(shadowSettings_.pcssFilterSamples), 0.0F, 0.0F, 0.0F
+    static_cast<float>(shadowSettings_.pcssFilterSamples),
+    static_cast<float>(shadowSettings_.localPcfRadius), 0.0F, 0.0F
   };
   data.environmentSettings = {
     environmentIntensity_, environmentRotationRadians_, 0.0F, 0.0F

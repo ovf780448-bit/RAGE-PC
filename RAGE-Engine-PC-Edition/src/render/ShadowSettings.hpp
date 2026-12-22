@@ -26,6 +26,7 @@ struct ShadowSettings {
   ShadowFilter filter{ShadowFilter::PCF};
   std::uint32_t customResolution{4096U};
   std::uint32_t pcfRadius{2U};
+  std::uint32_t localPcfRadius{1U};
   float pcssLightSize{4.0F}; // Search/filter radius in shadow-map texels.
   std::uint32_t pcssBlockerSamples{16U};
   std::uint32_t pcssFilterSamples{16U};
@@ -50,6 +51,10 @@ inline float sanitizeShadowDepthBias(float value) {
 
 inline float sanitizeShadowNormalBias(float value) {
   return std::isfinite(value) ? std::clamp(value, 0.0F, 2.0F) : 0.35F;
+}
+
+inline std::uint32_t sanitizeLocalShadowPcfRadius(std::uint32_t value) {
+  return std::clamp(value, 0U, 2U);
 }
 
 inline ShadowQualityPreset sanitizeShadowQualityPreset(ShadowQualityPreset value) {
@@ -88,6 +93,7 @@ inline void applyShadowQualityPreset(ShadowSettings& settings, ShadowQualityPres
       settings.customResolution = 1024U;
       settings.filter = ShadowFilter::PCF;
       settings.pcfRadius = 1U;
+      settings.localPcfRadius = 0U;
       settings.pcssBlockerSamples = 8U;
       settings.pcssFilterSamples = 8U;
       break;
@@ -95,6 +101,7 @@ inline void applyShadowQualityPreset(ShadowSettings& settings, ShadowQualityPres
       settings.customResolution = 2048U;
       settings.filter = ShadowFilter::PCF;
       settings.pcfRadius = 2U;
+      settings.localPcfRadius = 1U;
       settings.pcssBlockerSamples = 8U;
       settings.pcssFilterSamples = 16U;
       break;
@@ -102,6 +109,7 @@ inline void applyShadowQualityPreset(ShadowSettings& settings, ShadowQualityPres
       settings.customResolution = 4096U;
       settings.filter = ShadowFilter::PCF;
       settings.pcfRadius = 2U;
+      settings.localPcfRadius = 1U;
       settings.pcssBlockerSamples = 16U;
       settings.pcssFilterSamples = 16U;
       break;
@@ -109,6 +117,7 @@ inline void applyShadowQualityPreset(ShadowSettings& settings, ShadowQualityPres
       settings.customResolution = 4096U;
       settings.filter = ShadowFilter::PCSS;
       settings.pcfRadius = 3U;
+      settings.localPcfRadius = 2U;
       settings.pcssBlockerSamples = 24U;
       settings.pcssFilterSamples = 32U;
       break;
@@ -128,6 +137,7 @@ inline ShadowSettings sanitizeShadowSettings(ShadowSettings value) {
   value.filter = sanitizeShadowFilter(value.filter);
   value.customResolution = sanitizeShadowResolution(value.customResolution);
   value.pcfRadius = std::clamp(value.pcfRadius, 0U, 3U);
+  value.localPcfRadius = sanitizeLocalShadowPcfRadius(value.localPcfRadius);
   value.pcssLightSize = std::isfinite(value.pcssLightSize)
     ? std::clamp(value.pcssLightSize, 0.5F, 16.0F) : 4.0F;
   value.pcssBlockerSamples = std::clamp(value.pcssBlockerSamples, 4U, 32U);
