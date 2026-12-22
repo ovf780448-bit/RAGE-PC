@@ -1,6 +1,6 @@
 {
   "format": "RAGE Scene",
-  "version": 9,
+  "version": 10,
   "entities": [
     {
       "id": 1,
@@ -1024,6 +1024,92 @@
         ],
         "rotation": [
           -12,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 18,
+      "name": "Point | Pool Accent",
+      "kind": 4,
+      "parentId": 0,
+      "visible": true,
+      "components": {
+        "localLight": {
+          "type": 0,
+          "color": [
+            0.34,
+            0.62,
+            1
+          ],
+          "intensity": 55,
+          "range": 8,
+          "direction": [
+            0,
+            -1,
+            0
+          ],
+          "innerConeDegrees": 18,
+          "outerConeDegrees": 30
+        }
+      },
+      "transform": {
+        "position": [
+          1.9,
+          2.8,
+          1.8
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": 19,
+      "name": "Spot | Warm Key",
+      "kind": 4,
+      "parentId": 0,
+      "visible": true,
+      "components": {
+        "localLight": {
+          "type": 1,
+          "color": [
+            1,
+            0.68,
+            0.42
+          ],
+          "intensity": 85,
+          "range": 11,
+          "direction": [
+            0,
+            -1,
+            0
+          ],
+          "innerConeDegrees": 22,
+          "outerConeDegrees": 36
+        }
+      },
+      "transform": {
+        "position": [
+          -2.8,
+          5.4,
+          1
+        ],
+        "rotation": [
+          0,
           0,
           0
         ],

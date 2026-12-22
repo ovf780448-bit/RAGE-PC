@@ -18,6 +18,7 @@ A small, reproducible reference project for evaluating the RAGE PC 0.24 Vulkan r
 - Brushed aluminum cylinder, clearcoat copper torus, painted-steel panel and exposed concrete props.
 - Emissive cyan calibration marker.
 - Warm directional sun with shadows and a reference camera marker.
+- Blue point-light pool accent and a warm spot-light material key to exercise local-light attenuation and cone falloff.
 
 All geometry uses RAGE built-in primitives. No downloaded models, texture packs or HDRI are required, so the project has no external asset-license dependencies.
 

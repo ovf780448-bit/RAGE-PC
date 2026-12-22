@@ -74,12 +74,15 @@ int main(int argc, char** argv) {
     std::string error;
     require(scene.load(scenePath, &error),
             "Photographic benchmark scene failed to load: " + error);
-    require(scene.entities().size() == 17U,
-            "Benchmark scene should contain 17 named test entities.");
+    require(scene.entities().size() == 19U,
+            "Benchmark scene should contain 19 named test entities, including local lights.");
 
     const auto instances = scene.renderInstances();
     require(instances.size() == 15U,
             "Benchmark scene should produce 15 renderable built-in mesh instances.");
+    require(instances.front().localLights &&
+            instances.front().localLights->size() == 2U,
+            "Benchmark must expose one Point Light and one Spot Light to every render instance.");
 
     for (const auto& entity : scene.entities()) {
       if (!entity.meshRenderer) continue;
@@ -118,6 +121,8 @@ int main(int argc, char** argv) {
     const auto* emission = findEntity(scene, "Emission | Cyan Calibration Marker");
     const auto* sun = findEntity(scene, "Sun | Warm Directional Key");
     const auto* camera = findEntity(scene, "Benchmark Camera | Reference Framing");
+    const auto* pointLight = findEntity(scene, "Point | Pool Accent");
+    const auto* spotLight = findEntity(scene, "Spot | Warm Key");
 
     require(ground && ground->material &&
             ground->material->roughness > 0.85F &&
@@ -144,6 +149,15 @@ int main(int argc, char** argv) {
             "Benchmark needs a valid shadow-casting directional sun.");
     require(camera && camera->camera && camera->camera->primary,
             "Benchmark reference camera component is missing.");
+    require(pointLight && pointLight->localLight &&
+            pointLight->localLight->type == rage::LocalLightType::Point &&
+            pointLight->localLight->range > 0.0F,
+            "Benchmark pool accent Point Light is missing or invalid.");
+    require(spotLight && spotLight->localLight &&
+            spotLight->localLight->type == rage::LocalLightType::Spot &&
+            spotLight->localLight->outerConeDegrees >
+              spotLight->localLight->innerConeDegrees,
+            "Benchmark warm Spot Light is missing or has invalid cone angles.");
 
     const auto roundTripPath = std::filesystem::temp_directory_path() /
       "rage_photographic_benchmark_roundtrip.ragescene";
@@ -162,6 +176,16 @@ int main(int argc, char** argv) {
             "Benchmark renderable mesh count changed after round-trip serialization.");
 
     const auto* roundTripChrome = findEntity(roundTrip, "Metal | Polished Chrome");
+    const auto* roundTripPoint = findEntity(roundTrip, "Point | Pool Accent");
+    const auto* roundTripSpot = findEntity(roundTrip, "Spot | Warm Key");
+    require(roundTripPoint && roundTripPoint->localLight &&
+            roundTripPoint->localLight->type == rage::LocalLightType::Point &&
+            roundTripSpot && roundTripSpot->localLight &&
+            roundTripSpot->localLight->type == rage::LocalLightType::Spot,
+            "Point and Spot Lights must survive benchmark scene serialization.");
+    require(roundTrip.renderInstances().front().localLights &&
+            roundTrip.renderInstances().front().localLights->size() == 2U,
+            "Round-tripped benchmark must retain both local render lights.");
     require(roundTripChrome && roundTripChrome->material &&
             std::abs(roundTripChrome->material->roughness -
                      chrome->material->roughness) < 0.0001F,
