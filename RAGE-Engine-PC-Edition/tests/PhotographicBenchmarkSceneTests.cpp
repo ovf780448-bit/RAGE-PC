@@ -156,8 +156,9 @@ int main(int argc, char** argv) {
     require(spotLight && spotLight->localLight &&
             spotLight->localLight->type == rage::LocalLightType::Spot &&
             spotLight->localLight->outerConeDegrees >
-              spotLight->localLight->innerConeDegrees,
-            "Benchmark warm Spot Light is missing or has invalid cone angles.");
+              spotLight->localLight->innerConeDegrees &&
+            spotLight->localLight->castShadows,
+            "Benchmark warm Spot Light is missing or has invalid cone angles or shadow casting.");
 
     const auto roundTripPath = std::filesystem::temp_directory_path() /
       "rage_photographic_benchmark_roundtrip.ragescene";

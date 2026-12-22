@@ -42,6 +42,7 @@ int main() {
     point.localLight->color = {0.8F, 0.6F, 0.4F};
     point.localLight->intensity = 22.0F;
     point.localLight->range = 14.0F;
+    point.localLight->castShadows = false;
 
     auto& spot = scene.createEntity("Spot Light", rage::EntityKind::LocalLight);
     const auto spotId = spot.id;
@@ -49,6 +50,7 @@ int main() {
     spot.localLight->direction = {0.0F, -1.0F, 0.0F};
     spot.localLight->innerConeDegrees = 15.0F;
     spot.localLight->outerConeDegrees = 28.0F;
+    spot.localLight->castShadows = true;
     spot.transform.position = {1.0F, 0.0F, 0.0F};
     require(scene.setParent(spotId, parentId, false),
             "Spot light should be parented to the transform test entity.");
@@ -77,6 +79,8 @@ int main() {
     const auto& packedPoint = instances.front().localLights->at(0);
     require(near(packedPoint.intensity, 0.0F) && near(packedPoint.range, 0.05F),
             "Negative intensity and zero range must be sanitized.");
+    require(!packedPoint.castShadows,
+            "Point-light shadow preference must be preserved in render data.");
     requireNear(packedPoint.color, glm::vec3(1.0F, 0.0F, 0.5F),
                 "Light color channels must be clamped to the supported range.");
     requireNear(packedPoint.direction, glm::vec3(0.0F, -1.0F, 0.0F),
@@ -92,6 +96,8 @@ int main() {
     require(near(packedSpot.innerConeDegrees, 15.0F) &&
             near(packedSpot.outerConeDegrees, 28.0F),
             "Spot cone settings must survive render-instance collection.");
+    require(packedSpot.castShadows,
+            "Spot shadow preference must survive render-instance collection.");
 
     const auto filePath = std::filesystem::temp_directory_path() /
                           "rage_local_light_roundtrip.ragescene";
@@ -108,6 +114,9 @@ int main() {
             "Spot light component must survive scene serialization.");
     require(loadedSpot->localLight->type == rage::LocalLightType::Spot,
             "Spot type must survive scene serialization.");
+    require(!loadedPoint->localLight->castShadows &&
+            loadedSpot->localLight->castShadows,
+            "Local-light shadow preferences must survive scene serialization.");
     require(near(loadedSpot->localLight->innerConeDegrees, 15.0F) &&
             near(loadedSpot->localLight->outerConeDegrees, 28.0F),
             "Spot cone angles must survive scene serialization.");

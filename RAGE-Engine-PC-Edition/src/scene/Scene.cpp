@@ -819,7 +819,7 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     activeLocalLights->push_back({
       component.type, position, component.color, component.intensity,
       component.range, direction, component.innerConeDegrees,
-      component.outerConeDegrees
+      component.outerConeDegrees, component.castShadows
     });
   }
   std::shared_ptr<const std::vector<LocalLightRenderData>> sharedLocalLights;
@@ -1163,7 +1163,8 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"range", light.range},
           {"direction", toJson(light.direction)},
           {"innerConeDegrees", light.innerConeDegrees},
-          {"outerConeDegrees", light.outerConeDegrees}
+          {"outerConeDegrees", light.outerConeDegrees},
+          {"castShadows", light.castShadows}
         };
       }
       if (entity.script) {
@@ -1337,6 +1338,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
             component.value("direction", Json{}), glm::vec3(0.0F, -1.0F, 0.0F));
           entity.localLight->innerConeDegrees = component.value("innerConeDegrees", 18.0F);
           entity.localLight->outerConeDegrees = component.value("outerConeDegrees", 30.0F);
+          entity.localLight->castShadows = component.value("castShadows", true);
           *entity.localLight = sanitizeLocalLight(*entity.localLight);
         }
         if (entity.kind == EntityKind::LocalLight && !entity.localLight) {

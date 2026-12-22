@@ -40,6 +40,7 @@ public:
 private:
  static constexpr std::uint32_t kFramesInFlight=2;
  static constexpr std::uint32_t kShadowCascadeCount=4;
+ static constexpr std::uint32_t kMaxLocalSpotShadowCount=4;
  bool createInstance();bool selectPhysicalDevice();bool createLogicalDevice();
  struct ImportedMeshBuffers { const MeshGeometry* source{nullptr}; VkBuffer vertex{VK_NULL_HANDLE}; VkDeviceMemory vertexMemory{VK_NULL_HANDLE}; VkBuffer index{VK_NULL_HANDLE}; VkDeviceMemory indexMemory{VK_NULL_HANDLE}; std::uint32_t indexCount{0}; };
  struct DrawUniformResources {
@@ -162,6 +163,14 @@ private:
  // Higher-resolution cascades reduce world-space texel size; PCF in basic.frag softens remaining edges.
  VkExtent2D shadowExtent_{4096,4096};
  std::array<glm::mat4,kShadowCascadeCount> shadowViewProjections_{};
+ VkImage localSpotShadowImage_{VK_NULL_HANDLE};
+ VkDeviceMemory localSpotShadowImageMemory_{VK_NULL_HANDLE};
+ VkImageView localSpotShadowImageView_{VK_NULL_HANDLE};
+ std::array<VkImageView,kMaxLocalSpotShadowCount> localSpotShadowViews_{};
+ std::array<VkFramebuffer,kMaxLocalSpotShadowCount> localSpotShadowFramebuffers_{};
+ VkExtent2D localSpotShadowExtent_{1024,1024};
+ std::array<glm::mat4,kMaxLocalSpotShadowCount> localSpotShadowViewProjections_{};
+ std::array<std::int32_t,kMaxLocalLights> localLightShadowIndices_{};
  glm::vec4 shadowCascadeSplits_{35.0F,100.0F,180.0F,300.0F};
  glm::vec4 shadowCascadeTexelWorldSize_{0.0F};
  render::ShadowSettings shadowSettings_{};

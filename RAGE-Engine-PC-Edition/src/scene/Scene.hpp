@@ -95,6 +95,7 @@ struct LocalLightComponent {
   glm::vec3 direction{0.0F, -1.0F, 0.0F};
   float innerConeDegrees{18.0F};
   float outerConeDegrees{30.0F};
+  bool castShadows{true};
 };
 
 inline constexpr std::size_t kMaxLocalLights = 16;
@@ -108,6 +109,7 @@ struct LocalLightRenderData {
   glm::vec3 direction{0.0F, -1.0F, 0.0F};
   float innerConeDegrees{18.0F};
   float outerConeDegrees{30.0F};
+  bool castShadows{true};
 };
 
 struct ScriptComponent {

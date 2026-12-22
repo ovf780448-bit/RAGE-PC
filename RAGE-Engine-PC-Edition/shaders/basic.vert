@@ -28,6 +28,7 @@ layout(set=0,binding=0,std140) uniform DrawData {
   vec4 environmentSettings; // IBL intensity, environment Y rotation in radians
   vec4 localLightSettings;
   LocalLightData localLights[16];
+  mat4 localSpotShadowViewProjection[4];
 } drawData;
 layout(push_constant) uniform TransformBlock { mat4 modelViewProjection; } transformData;
 void main() {

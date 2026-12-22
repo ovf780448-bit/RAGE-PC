@@ -1056,7 +1056,8 @@
             0
           ],
           "innerConeDegrees": 18,
-          "outerConeDegrees": 30
+          "outerConeDegrees": 30,
+          "castShadows": false
         }
       },
       "transform": {
@@ -1099,7 +1100,8 @@
             0
           ],
           "innerConeDegrees": 22,
-          "outerConeDegrees": 36
+          "outerConeDegrees": 36,
+          "castShadows": true
         }
       },
       "transform": {

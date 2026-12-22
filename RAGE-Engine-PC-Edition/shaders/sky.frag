@@ -27,6 +27,7 @@ layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   vec4 environmentSettings;
   vec4 localLightSettings;
   LocalLightData localLights[16];
+  mat4 localSpotShadowViewProjection[4];
 } lightData;
 layout(set = 0, binding = 7) uniform samplerCube environmentMap;
 
