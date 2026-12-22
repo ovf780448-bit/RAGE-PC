@@ -39,6 +39,7 @@ layout(set=0,binding=8) uniform samplerCube irradianceMap;
 layout(set=0,binding=9) uniform samplerCube prefilteredEnvironmentMap;
 layout(set=0,binding=10) uniform sampler2D brdfIntegrationLut;
 layout(set=0,binding=11) uniform sampler2DArray localSpotShadowMap;
+layout(set=0,binding=12) uniform sampler2DArray localPointShadowMap;
 const float PI=3.14159265359;
 float distributionGGX(vec3 n,vec3 h,float r){float a=r*r;float a2=a*a;float nh=max(dot(n,h),0.0);float d=nh*nh*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
 float geometrySchlickGGX(float nv,float r){float k=(r+1.0)*(r+1.0)/8.0;return nv/max(nv*(1.0-k)+k,0.0001);}
@@ -192,6 +193,45 @@ float calculateLocalSpotShadow(int shadowIndex, vec3 geometricNormal, vec3 light
   return shadow / 9.0;
 }
 
+float calculateLocalPointShadow(int shadowIndex, vec3 geometricNormal,
+                                 vec3 lightDirectionToLight, vec3 lightPosition) {
+  if (shadowIndex < 0 || shadowIndex >= 2) return 0.0;
+  vec3 fromLight = worldPosition - lightPosition;
+  vec3 absoluteDirection = abs(fromLight);
+  int faceIndex;
+  if (absoluteDirection.x >= absoluteDirection.y &&
+      absoluteDirection.x >= absoluteDirection.z) {
+    faceIndex = fromLight.x >= 0.0 ? 0 : 1; // +X, -X
+  } else if (absoluteDirection.y >= absoluteDirection.z) {
+    faceIndex = fromLight.y >= 0.0 ? 2 : 3; // +Y, -Y
+  } else {
+    faceIndex = fromLight.z >= 0.0 ? 4 : 5; // +Z, -Z
+  }
+  int layer = shadowIndex * 6 + faceIndex;
+  vec3 receiverPosition = worldPosition + normalize(geometricNormal) * 0.0015;
+  vec4 projected = drawData.localPointShadowViewProjection[layer] *
+                   vec4(receiverPosition, 1.0);
+  if (projected.w <= 0.0) return 0.0;
+  vec3 q = projected.xyz / projected.w;
+  vec2 uv = q.xy * 0.5 + 0.5;
+  if (q.z <= 0.0 || q.z >= 1.0 || uv.x <= 0.0 || uv.x >= 1.0 ||
+      uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
+  float ndotl = max(dot(normalize(geometricNormal),
+                        normalize(lightDirectionToLight)), 0.0);
+  float depthBias = max(0.00055, 0.0025 * (1.0 - ndotl));
+  vec2 texel = 1.0 / vec2(textureSize(localPointShadowMap, 0).xy);
+  float shadow = 0.0;
+  for (int y = -1; y <= 1; ++y) {
+    for (int x = -1; x <= 1; ++x) {
+      vec2 sampleUv = uv + vec2(float(x), float(y)) * texel;
+      float storedDepth = texture(localPointShadowMap,
+                                  vec3(sampleUv, float(layer))).r;
+      shadow += q.z - depthBias > storedDepth ? 1.0 : 0.0;
+    }
+  }
+  return shadow / 9.0;
+}
+
 vec3 cascadeDebugColor(int cascade){
   if(cascade==0)return vec3(0.95,0.24,0.20);
   if(cascade==1)return vec3(0.20,0.85,0.35);
@@ -244,9 +284,14 @@ vec3 shadeLocalLights(vec3 base,vec3 n,vec3 geometricNormal,vec3 v,vec3 worldPos
     if(attenuation<=0.0)continue;
     vec3 radiance=max(light.colorIntensity.rgb,vec3(0.0))*
                   max(light.colorIntensity.w,0.0)*attenuation;
-    if (light.typeInnerCos.x > 0.5 && light.typeInnerCos.w > 0.5) {
+    if (light.typeInnerCos.w > 0.5) {
       int shadowIndex = int(floor(light.typeInnerCos.z + 0.5));
-      radiance *= 1.0 - calculateLocalSpotShadow(shadowIndex, geometricNormal, l);
+      if (light.typeInnerCos.x > 0.5) {
+        radiance *= 1.0 - calculateLocalSpotShadow(shadowIndex, geometricNormal, l);
+      } else {
+        radiance *= 1.0 - calculateLocalPointShadow(
+          shadowIndex, geometricNormal, l, light.positionRange.xyz);
+      }
     }
     if(shadingModel==0){
       total+=shadePbr(base,n,v,l,radiance,metallic,roughness,1.0,

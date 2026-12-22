@@ -29,6 +29,7 @@ layout(set=0,binding=0,std140) uniform DrawData {
   vec4 localLightSettings;
   LocalLightData localLights[16];
   mat4 localSpotShadowViewProjection[4];
+  mat4 localPointShadowViewProjection[12];
 } drawData;
 layout(push_constant) uniform TransformBlock { mat4 modelViewProjection; } transformData;
 void main() {

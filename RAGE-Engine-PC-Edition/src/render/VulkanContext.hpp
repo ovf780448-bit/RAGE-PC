@@ -41,6 +41,8 @@ private:
  static constexpr std::uint32_t kFramesInFlight=2;
  static constexpr std::uint32_t kShadowCascadeCount=4;
  static constexpr std::uint32_t kMaxLocalSpotShadowCount=4;
+ static constexpr std::uint32_t kMaxLocalPointShadowCount=2;
+ static constexpr std::uint32_t kCubeShadowFaceCount=6;
  bool createInstance();bool selectPhysicalDevice();bool createLogicalDevice();
  struct ImportedMeshBuffers { const MeshGeometry* source{nullptr}; VkBuffer vertex{VK_NULL_HANDLE}; VkDeviceMemory vertexMemory{VK_NULL_HANDLE}; VkBuffer index{VK_NULL_HANDLE}; VkDeviceMemory indexMemory{VK_NULL_HANDLE}; std::uint32_t indexCount{0}; };
  struct DrawUniformResources {
@@ -170,7 +172,15 @@ private:
  std::array<VkFramebuffer,kMaxLocalSpotShadowCount> localSpotShadowFramebuffers_{};
  VkExtent2D localSpotShadowExtent_{1024,1024};
  std::array<glm::mat4,kMaxLocalSpotShadowCount> localSpotShadowViewProjections_{};
- std::array<std::int32_t,kMaxLocalLights> localLightShadowIndices_{};
+ std::array<std::int32_t,kMaxLocalLights> localSpotShadowIndices_{};
+ VkImage localPointShadowImage_{VK_NULL_HANDLE};
+ VkDeviceMemory localPointShadowImageMemory_{VK_NULL_HANDLE};
+ VkImageView localPointShadowImageView_{VK_NULL_HANDLE};
+ std::array<VkImageView,kMaxLocalPointShadowCount*kCubeShadowFaceCount> localPointShadowViews_{};
+ std::array<VkFramebuffer,kMaxLocalPointShadowCount*kCubeShadowFaceCount> localPointShadowFramebuffers_{};
+ VkExtent2D localPointShadowExtent_{512,512};
+ std::array<glm::mat4,kMaxLocalPointShadowCount*kCubeShadowFaceCount> localPointShadowViewProjections_{};
+ std::array<std::int32_t,kMaxLocalLights> localPointShadowIndices_{};
  glm::vec4 shadowCascadeSplits_{35.0F,100.0F,180.0F,300.0F};
  glm::vec4 shadowCascadeTexelWorldSize_{0.0F};
  render::ShadowSettings shadowSettings_{};

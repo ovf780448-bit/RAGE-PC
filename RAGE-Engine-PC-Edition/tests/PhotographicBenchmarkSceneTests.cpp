@@ -151,7 +151,8 @@ int main(int argc, char** argv) {
             "Benchmark reference camera component is missing.");
     require(pointLight && pointLight->localLight &&
             pointLight->localLight->type == rage::LocalLightType::Point &&
-            pointLight->localLight->range > 0.0F,
+            pointLight->localLight->range > 0.0F &&
+            !pointLight->localLight->castShadows,
             "Benchmark pool accent Point Light is missing or invalid.");
     require(spotLight && spotLight->localLight &&
             spotLight->localLight->type == rage::LocalLightType::Spot &&
@@ -181,6 +182,7 @@ int main(int argc, char** argv) {
     const auto* roundTripSpot = findEntity(roundTrip, "Spot | Warm Key");
     require(roundTripPoint && roundTripPoint->localLight &&
             roundTripPoint->localLight->type == rage::LocalLightType::Point &&
+            !roundTripPoint->localLight->castShadows &&
             roundTripSpot && roundTripSpot->localLight &&
             roundTripSpot->localLight->type == rage::LocalLightType::Spot,
             "Point and Spot Lights must survive benchmark scene serialization.");

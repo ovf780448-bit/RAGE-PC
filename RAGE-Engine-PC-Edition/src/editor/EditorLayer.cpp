@@ -2021,7 +2021,11 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         trackLastItem(before, changed);
         ImGui::TextDisabled("Up to 4 shadow-enabled Spot Lights cast shadows per frame.");
       } else {
-        ImGui::TextDisabled("Point Light shadows are not implemented yet.");
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Cast Shadows",
+          &entity->localLight->castShadows);
+        trackLastItem(before, changed);
+        ImGui::TextDisabled("Up to 2 shadow-enabled Point Lights use six shadow faces each.");
       }
       if (ImGui::SmallButton("Remove Local Light")) {
         const SceneSnapshot before = scene.snapshot();

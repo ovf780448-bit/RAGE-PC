@@ -1859,7 +1859,8 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
     uniform.colorIntensity = glm::vec4(light.color, light.intensity);
     uniform.directionOuterCos = glm::vec4(
       light.direction, std::cos(light.outerConeDegrees * degreesToRadians));
-    const std::int32_t shadowIndex = localLightShadowIndices_[index];
+    const std::int32_t shadowIndex = light.type == LocalLightType::Spot
+      ? localSpotShadowIndices_[index] : localPointShadowIndices_[index];
     uniform.typeInnerCos = glm::vec4(
       static_cast<float>(light.type),
       std::cos(light.innerConeDegrees * degreesToRadians),
@@ -3823,7 +3824,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
           for (std::size_t lightIndex = 0;
                lightIndex < (std::min)(localLights->size(), kMaxLocalLights); ++lightIndex) {
             const auto& light = (*localLights)[lightIndex];
-            if (localLightShadowIndices_[lightIndex] != static_cast<std::int32_t>(slot) ||
+            if (localSpotShadowIndices_[lightIndex] != static_cast<std::int32_t>(slot) ||
                 light.type != LocalLightType::Spot || !light.castShadows ||
                 light.intensity <= 0.0F) continue;
             slotActive = true;
@@ -3865,14 +3866,90 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   }
 
   if (!frameGraph.addPass({
+    "Local Point Shadow Maps",
+    {{"localPointShadowDepth", RenderResourceAccess::Write}},
+    {},
+    [this, commandBuffer, &instances, vertexOffset]() {
+      const auto* localLights = !instances.empty() && instances.front().localLights
+        ? instances.front().localLights.get() : nullptr;
+      for (std::uint32_t layer = 0;
+           layer < kMaxLocalPointShadowCount * kCubeShadowFaceCount; ++layer) {
+        const std::uint32_t shadowSlot = layer / kCubeShadowFaceCount;
+        bool slotActive = false;
+        if (localLights) {
+          for (std::size_t lightIndex = 0;
+               lightIndex < (std::min)(localLights->size(), kMaxLocalLights); ++lightIndex) {
+            const auto& light = (*localLights)[lightIndex];
+            if (localPointShadowIndices_[lightIndex] == static_cast<std::int32_t>(shadowSlot) &&
+                light.type == LocalLightType::Point && light.castShadows &&
+                light.intensity > 0.0F) {
+              slotActive = true;
+              break;
+            }
+          }
+        }
+
+        VkClearValue shadowClear{};
+        shadowClear.depthStencil = {1.0F, 0};
+        VkRenderPassBeginInfo shadowInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        shadowInfo.renderPass = shadowRenderPass_;
+        shadowInfo.framebuffer = localPointShadowFramebuffers_[layer];
+        shadowInfo.renderArea.offset = {0, 0};
+        shadowInfo.renderArea.extent = localPointShadowExtent_;
+        shadowInfo.clearValueCount = 1;
+        shadowInfo.pClearValues = &shadowClear;
+        vkCmdBeginRenderPass(commandBuffer, &shadowInfo, VK_SUBPASS_CONTENTS_INLINE);
+        VkViewport shadowViewport{0.0F, 0.0F,
+          static_cast<float>(localPointShadowExtent_.width),
+          static_cast<float>(localPointShadowExtent_.height), 0.0F, 1.0F};
+        VkRect2D shadowScissor{{0, 0}, localPointShadowExtent_};
+        vkCmdSetViewport(commandBuffer, 0, 1, &shadowViewport);
+        vkCmdSetScissor(commandBuffer, 0, 1, &shadowScissor);
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, shadowPipeline_);
+        if (slotActive) {
+          for (const auto& instance : instances) {
+            if (!instance.castShadows) continue;
+            const TransformPushConstants transform{
+              localPointShadowViewProjections_[layer] * instance.model};
+            vkCmdPushConstants(commandBuffer, shadowPipelineLayout_,
+                               VK_SHADER_STAGE_VERTEX_BIT, 0,
+                               sizeof(TransformPushConstants), &transform);
+            if (instance.mesh) {
+              const auto mesh = importedMeshBuffers_.find(instance.entityId);
+              if (mesh == importedMeshBuffers_.end()) {
+                vkCmdEndRenderPass(commandBuffer);
+                return false;
+              }
+              const VkDeviceSize offset = 0;
+              vkCmdBindVertexBuffers(commandBuffer, 0, 1, &mesh->second.vertex, &offset);
+              vkCmdBindIndexBuffer(commandBuffer, mesh->second.index, 0, VK_INDEX_TYPE_UINT32);
+              vkCmdDrawIndexed(commandBuffer, mesh->second.indexCount, 1, 0, 0, 0);
+            } else {
+              vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+              vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+              vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+            }
+          }
+        }
+        vkCmdEndRenderPass(commandBuffer);
+      }
+      return true;
+    }
+  })) {
+    std::cerr << "Could not add local point shadow pass to the render graph.\n";
+    return false;
+  }
+
+  if (!frameGraph.addPass({
     "Opaque Geometry",
     {{"hdrSceneColor", RenderResourceAccess::Write},
      {"sceneDepth", RenderResourceAccess::Write},
      {"gbufferNormalRoughness", RenderResourceAccess::Write},
      {"gbufferAlbedoMetallic", RenderResourceAccess::Write},
      {"directionalShadowDepth", RenderResourceAccess::Read},
-     {"localSpotShadowDepth", RenderResourceAccess::Read}},
-    {"Directional Shadow Map", "Local Spot Shadow Maps"},
+     {"localSpotShadowDepth", RenderResourceAccess::Read},
+     {"localPointShadowDepth", RenderResourceAccess::Read}},
+    {"Directional Shadow Map", "Local Spot Shadow Maps", "Local Point Shadow Maps"},
     [this, commandBuffer, &visibleInstances, &scenePassActive, &viewport, &viewportScissor,
      viewProjection, vertexOffset, imageIndex, cloudSettings, elapsedSeconds]() {
       VkClearValue sceneClear[4]{};
@@ -4329,8 +4406,10 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
     shadowViewProjections_[cascade] = lightProjection * stableLightView;
   }
 
-  localLightShadowIndices_.fill(-1);
+  localSpotShadowIndices_.fill(-1);
+  localPointShadowIndices_.fill(-1);
   for (auto& matrix : localSpotShadowViewProjections_) matrix = glm::mat4(1.0F);
+  for (auto& matrix : localPointShadowViewProjections_) matrix = glm::mat4(1.0F);
   if (!instances.empty() && instances.front().localLights) {
     const auto& localLights = *instances.front().localLights;
     std::uint32_t shadowSlot = 0;
@@ -4355,7 +4434,41 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
       projection[1][1] *= -1.0F;
       const glm::mat4 view = glm::lookAt(light.position, light.position + direction, up);
       localSpotShadowViewProjections_[shadowSlot] = projection * view;
-      localLightShadowIndices_[index] = static_cast<std::int32_t>(shadowSlot);
+      localSpotShadowIndices_[index] = static_cast<std::int32_t>(shadowSlot);
+      ++shadowSlot;
+    }
+  }
+
+  if (!instances.empty() && instances.front().localLights) {
+    const auto& localLights = *instances.front().localLights;
+    std::uint32_t shadowSlot = 0;
+    const std::size_t localLightCount = (std::min)(localLights.size(), kMaxLocalLights);
+    constexpr std::array<glm::vec3, 6> faceDirections{{
+      {1.0F, 0.0F, 0.0F}, {-1.0F, 0.0F, 0.0F},
+      {0.0F, 1.0F, 0.0F}, {0.0F, -1.0F, 0.0F},
+      {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, -1.0F}
+    }};
+    constexpr std::array<glm::vec3, 6> faceUp{{
+      {0.0F, -1.0F, 0.0F}, {0.0F, -1.0F, 0.0F},
+      {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, -1.0F},
+      {0.0F, -1.0F, 0.0F}, {0.0F, -1.0F, 0.0F}
+    }};
+    for (std::size_t index = 0; index < localLightCount; ++index) {
+      const auto& light = localLights[index];
+      if (light.type != LocalLightType::Point || !light.castShadows ||
+          light.intensity <= 0.0F || shadowSlot >= kMaxLocalPointShadowCount) continue;
+      const float farPlane = std::max(light.range, 0.1F);
+      const float nearPlane = std::min(0.05F, farPlane * 0.25F);
+      glm::mat4 projection = glm::perspective(glm::radians(90.0F), 1.0F,
+                                               nearPlane, farPlane);
+      projection[1][1] *= -1.0F;
+      for (std::uint32_t face = 0; face < kCubeShadowFaceCount; ++face) {
+        const std::uint32_t layer = shadowSlot * kCubeShadowFaceCount + face;
+        const glm::mat4 view = glm::lookAt(
+          light.position, light.position + faceDirections[face], faceUp[face]);
+        localPointShadowViewProjections_[layer] = projection * view;
+      }
+      localPointShadowIndices_[index] = static_cast<std::int32_t>(shadowSlot);
       ++shadowSlot;
     }
   }
@@ -4569,6 +4682,10 @@ void VulkanContext::cleanupShadowResources() {
     if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
     framebuffer = VK_NULL_HANDLE;
   }
+  for (auto& framebuffer : localPointShadowFramebuffers_) {
+    if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
+    framebuffer = VK_NULL_HANDLE;
+  }
   for (auto& framebuffer : shadowFramebuffers_) {
     if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
     framebuffer = VK_NULL_HANDLE;
@@ -4612,6 +4729,22 @@ void VulkanContext::cleanupShadowResources() {
   if (localSpotShadowImageMemory_ != VK_NULL_HANDLE) {
     vkFreeMemory(device_, localSpotShadowImageMemory_, nullptr);
     localSpotShadowImageMemory_ = VK_NULL_HANDLE;
+  }
+  for (auto& view : localPointShadowViews_) {
+    if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
+    view = VK_NULL_HANDLE;
+  }
+  if (localPointShadowImageView_ != VK_NULL_HANDLE) {
+    vkDestroyImageView(device_, localPointShadowImageView_, nullptr);
+    localPointShadowImageView_ = VK_NULL_HANDLE;
+  }
+  if (localPointShadowImage_ != VK_NULL_HANDLE) {
+    vkDestroyImage(device_, localPointShadowImage_, nullptr);
+    localPointShadowImage_ = VK_NULL_HANDLE;
+  }
+  if (localPointShadowImageMemory_ != VK_NULL_HANDLE) {
+    vkFreeMemory(device_, localPointShadowImageMemory_, nullptr);
+    localPointShadowImageMemory_ = VK_NULL_HANDLE;
   }
   if (shadowImage_ != VK_NULL_HANDLE) {
     vkDestroyImage(device_, shadowImage_, nullptr);

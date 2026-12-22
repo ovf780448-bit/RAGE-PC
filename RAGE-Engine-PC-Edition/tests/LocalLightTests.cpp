@@ -55,6 +55,13 @@ int main() {
     require(scene.setParent(spotId, parentId, false),
             "Spot light should be parented to the transform test entity.");
 
+    auto& pointShadow = scene.createEntity("Point Shadow Light", rage::EntityKind::LocalLight);
+    const auto pointShadowId = pointShadow.id;
+    pointShadow.localLight->type = rage::LocalLightType::Point;
+    pointShadow.localLight->intensity = 30.0F;
+    pointShadow.localLight->range = 8.0F;
+    pointShadow.localLight->castShadows = true;
+
     auto* pointEntity = scene.findEntity(pointId);
     require(pointEntity && pointEntity->localLight.has_value(),
             "Point light should remain addressable after more entities are added.");
@@ -86,6 +93,11 @@ int main() {
     requireNear(packedPoint.direction, glm::vec3(0.0F, -1.0F, 0.0F),
                 "Degenerate light directions must fall back to a safe unit vector.");
 
+    const auto& packedShadowPoint = instances.front().localLights->at(2);
+    require(packedShadowPoint.type == rage::LocalLightType::Point &&
+            packedShadowPoint.castShadows,
+            "Point-light shadow preference should be present in the render data.");
+
     const auto& packedSpot = instances.front().localLights->at(1);
     require(packedSpot.type == rage::LocalLightType::Spot,
             "Spot light type must be preserved.");
@@ -108,10 +120,14 @@ int main() {
     require(loaded.load(filePath, &error), "Scene load failed: " + error);
     const auto* loadedPoint = loaded.findEntity(pointId);
     const auto* loadedSpot = loaded.findEntity(spotId);
+    const auto* loadedPointShadow = loaded.findEntity(pointShadowId);
     require(loadedPoint && loadedPoint->localLight.has_value(),
             "Point light component must survive scene serialization.");
     require(loadedSpot && loadedSpot->localLight.has_value(),
             "Spot light component must survive scene serialization.");
+    require(loadedPointShadow && loadedPointShadow->localLight &&
+            loadedPointShadow->localLight->castShadows,
+            "Point light shadow preference must survive scene serialization.");
     require(loadedSpot->localLight->type == rage::LocalLightType::Spot,
             "Spot type must survive scene serialization.");
     require(!loadedPoint->localLight->castShadows &&
