@@ -23,6 +23,32 @@ bool near(float a, float b, float tolerance = 0.03F) {
 } // namespace
 
 int main() {
+  const auto performance = rage::render::iblSettingsForQuality(
+    rage::render::IblQualityPreset::Performance);
+  const auto balanced = rage::render::iblSettingsForQuality(
+    rage::render::IblQualityPreset::Balanced);
+  const auto high = rage::render::iblSettingsForQuality(
+    rage::render::IblQualityPreset::High);
+  const auto invalidQuality = rage::render::iblSettingsForQuality(
+    static_cast<rage::render::IblQualityPreset>(255U));
+  require(performance.environmentSize == 64U &&
+          performance.prefilteredSize == 64U &&
+          performance.sampleCount == 32U,
+          "Performance IBL preset must use the bounded low-cost profile.");
+  require(balanced.environmentSize == 128U &&
+          balanced.irradianceSize == 16U &&
+          balanced.prefilteredSize == 128U &&
+          balanced.sampleCount == 64U,
+          "Balanced IBL preset must preserve the existing renderer defaults.");
+  require(high.environmentSize == 256U &&
+          high.irradianceSize == 32U &&
+          high.prefilteredSize == 256U &&
+          high.sampleCount == 128U,
+          "High IBL preset must increase environment resolution and convolution samples.");
+  require(invalidQuality.environmentSize == balanced.environmentSize &&
+          invalidQuality.sampleCount == balanced.sampleCount,
+          "Unknown IBL quality values must safely fall back to Balanced.");
+
   const auto path = std::filesystem::temp_directory_path() / "rage_test_environment.hdr";
   {
     std::ofstream file(path, std::ios::binary);

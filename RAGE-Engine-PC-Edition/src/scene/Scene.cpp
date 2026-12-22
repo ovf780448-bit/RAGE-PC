@@ -9,6 +9,7 @@
 #include <assimp/pbrmaterial.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cctype>
 #include <unordered_map>
@@ -89,8 +90,40 @@ glm::vec4 fromJson(const Json& value, const glm::vec4& fallback) {
 
 EntityKind parseKind(const Json& value) {
   const int raw = value.get<int>();
-  if (raw < 0 || raw > 3) throw std::runtime_error("Unknown entity kind.");
+  if (raw < 0 || raw > 4) throw std::runtime_error("Unknown entity kind.");
   return static_cast<EntityKind>(raw);
+}
+
+LocalLightComponent sanitizeLocalLight(LocalLightComponent light) {
+  if (light.type != LocalLightType::Point && light.type != LocalLightType::Spot) {
+    light.type = LocalLightType::Point;
+  }
+  const auto finiteOr = [](float value, float fallback) {
+    return std::isfinite(value) ? value : fallback;
+  };
+  light.color = {
+    std::clamp(finiteOr(light.color.x, 1.0F), 0.0F, 1.0F),
+    std::clamp(finiteOr(light.color.y, 1.0F), 0.0F, 1.0F),
+    std::clamp(finiteOr(light.color.z, 1.0F), 0.0F, 1.0F)
+  };
+  light.intensity = std::clamp(finiteOr(light.intensity, 0.0F), 0.0F, 100000.0F);
+  light.range = std::clamp(finiteOr(light.range, 10.0F), 0.05F, 500.0F);
+  if (!std::isfinite(light.direction.x) || !std::isfinite(light.direction.y) ||
+      !std::isfinite(light.direction.z)) {
+    light.direction = {0.0F, -1.0F, 0.0F};
+  }
+  const float directionLength = glm::length(light.direction);
+  if (!std::isfinite(directionLength) || directionLength < 1.0e-5F) {
+    light.direction = {0.0F, -1.0F, 0.0F};
+  } else {
+    light.direction /= directionLength;
+  }
+  light.innerConeDegrees = std::clamp(
+    finiteOr(light.innerConeDegrees, 18.0F), 0.0F, 88.8F);
+  light.outerConeDegrees = std::clamp(
+    finiteOr(light.outerConeDegrees, 30.0F),
+    light.innerConeDegrees + 0.1F, 89.9F);
+  return light;
 }
 
 int resolveObjIndex(const std::string& token, std::size_t count, const char* label) {
@@ -634,6 +667,7 @@ Entity& Scene::createEntity(std::string name, EntityKind kind) {
   }
   if (kind == EntityKind::Camera) entity.camera.emplace();
   if (kind == EntityKind::DirectionalLight) entity.directionalLight.emplace();
+  if (kind == EntityKind::LocalLight) entity.localLight.emplace();
   entities_.push_back(std::move(entity));
   return entities_.back();
 }
@@ -765,6 +799,32 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     }
   }
 
+  auto activeLocalLights = std::make_shared<std::vector<LocalLightRenderData>>();
+  activeLocalLights->reserve(kMaxLocalLights);
+  for (const auto& entity : entities_) {
+    if (!entity.visible || !entity.localLight ||
+        activeLocalLights->size() >= kMaxLocalLights) continue;
+    const LocalLightComponent component = sanitizeLocalLight(*entity.localLight);
+    const glm::mat4 world = worldMatrix(entity.id);
+    const glm::vec3 position = glm::vec3(world[3]);
+    if (!std::isfinite(position.x) || !std::isfinite(position.y) ||
+        !std::isfinite(position.z)) continue;
+    glm::vec3 direction = glm::mat3(world) * component.direction;
+    const float directionLength = glm::length(direction);
+    if (!std::isfinite(directionLength) || directionLength < 1.0e-5F) {
+      direction = component.direction;
+    } else {
+      direction /= directionLength;
+    }
+    activeLocalLights->push_back({
+      component.type, position, component.color, component.intensity,
+      component.range, direction, component.innerConeDegrees,
+      component.outerConeDegrees, component.castShadows
+    });
+  }
+  std::shared_ptr<const std::vector<LocalLightRenderData>> sharedLocalLights;
+  if (!activeLocalLights->empty()) sharedLocalLights = activeLocalLights;
+
   for (const auto& entity : entities_) {
     if (!entity.visible || !entity.meshRenderer) continue;
 
@@ -777,6 +837,7 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     instance.material.baseColor.g *= entity.meshRenderer->tint.g;
     instance.material.baseColor.b *= entity.meshRenderer->tint.b;
     instance.directionalLight = sceneLight;
+    instance.localLights = sharedLocalLights;
     instance.castShadows = entity.meshRenderer->castShadows;
     instance.receiveShadows = entity.meshRenderer->receiveShadows;
     result.push_back(std::move(instance));
@@ -1043,7 +1104,7 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 9;
+    root["version"] = 10;
     root["entities"] = Json::array();
 
     for (const auto& entity : entities_) {
@@ -1091,6 +1152,19 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"color", toJson(entity.directionalLight->color)},
           {"intensity", entity.directionalLight->intensity},
           {"castShadows", entity.directionalLight->castShadows}
+        };
+      }
+      if (entity.localLight) {
+        const LocalLightComponent light = sanitizeLocalLight(*entity.localLight);
+        components["localLight"] = {
+          {"type", static_cast<int>(light.type)},
+          {"color", toJson(light.color)},
+          {"intensity", light.intensity},
+          {"range", light.range},
+          {"direction", toJson(light.direction)},
+          {"innerConeDegrees", light.innerConeDegrees},
+          {"outerConeDegrees", light.outerConeDegrees},
+          {"castShadows", light.castShadows}
         };
       }
       if (entity.script) {
@@ -1154,7 +1228,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 9) || !root.contains("entities") ||
+        (version < 1 || version > 10) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -1186,6 +1260,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
         }
         if (entity.kind == EntityKind::Camera) entity.camera.emplace();
         if (entity.kind == EntityKind::DirectionalLight) entity.directionalLight.emplace();
+        if (entity.kind == EntityKind::LocalLight) entity.localLight.emplace();
 
         const std::string assetPath = item.value("assetPath", std::string{});
         if (!assetPath.empty()) {
@@ -1248,6 +1323,26 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
             component.value("color", Json{}), glm::vec3(1.0F));
           entity.directionalLight->intensity = component.value("intensity", 1.0F);
           entity.directionalLight->castShadows = component.value("castShadows", true);
+        }
+        if (components.contains("localLight")) {
+          const auto& component = components["localLight"];
+          entity.localLight.emplace();
+          const int rawType = component.value("type", 0);
+          entity.localLight->type = rawType == 1
+            ? LocalLightType::Spot : LocalLightType::Point;
+          entity.localLight->color = fromJson(
+            component.value("color", Json{}), glm::vec3(1.0F));
+          entity.localLight->intensity = component.value("intensity", 35.0F);
+          entity.localLight->range = component.value("range", 10.0F);
+          entity.localLight->direction = fromJson(
+            component.value("direction", Json{}), glm::vec3(0.0F, -1.0F, 0.0F));
+          entity.localLight->innerConeDegrees = component.value("innerConeDegrees", 18.0F);
+          entity.localLight->outerConeDegrees = component.value("outerConeDegrees", 30.0F);
+          entity.localLight->castShadows = component.value("castShadows", true);
+          *entity.localLight = sanitizeLocalLight(*entity.localLight);
+        }
+        if (entity.kind == EntityKind::LocalLight && !entity.localLight) {
+          entity.localLight.emplace();
         }
         if (components.contains("script")) {
           const auto& component = components["script"];

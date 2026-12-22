@@ -11,12 +11,23 @@ layout(location=8) in vec4 shadowPosition3;
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outNormalRoughness;
 layout(location=2) out vec4 outAlbedoMetallic;
+struct LocalLightData {
+  vec4 positionRange;
+  vec4 colorIntensity;
+  vec4 directionOuterCos;
+  vec4 typeInnerCos;
+};
 layout(set=0,binding=0,std140) uniform DrawData {
   mat4 model; vec4 baseColor; vec4 materialParams; vec4 emissiveData;
   vec4 lightDirectionIntensity; vec4 lightColor; vec4 cameraPosition; vec4 cameraForward;
   mat4 lightViewProjection[4]; vec4 shadowCascadeSplits; vec4 shadowCascadeTexelWorldSize;
   vec4 shadowSettings; vec4 surfaceParams;
   vec4 shadowFilterSettings; vec4 shadowQualitySettings;
+  vec4 environmentSettings; // IBL intensity, environment Y rotation in radians
+  vec4 localLightSettings;
+  LocalLightData localLights[16];
+  mat4 localSpotShadowViewProjection[4];
+  mat4 localPointShadowViewProjection[12];
 } drawData;
 layout(set=0,binding=1) uniform sampler2DArray directionalShadowMap;
 layout(set=0,binding=2) uniform sampler2D baseColorMap;
@@ -28,6 +39,8 @@ layout(set=0,binding=7) uniform samplerCube environmentMap;
 layout(set=0,binding=8) uniform samplerCube irradianceMap;
 layout(set=0,binding=9) uniform samplerCube prefilteredEnvironmentMap;
 layout(set=0,binding=10) uniform sampler2D brdfIntegrationLut;
+layout(set=0,binding=11) uniform sampler2DArray localSpotShadowMap;
+layout(set=0,binding=12) uniform sampler2DArray localPointShadowMap;
 const float PI=3.14159265359;
 float distributionGGX(vec3 n,vec3 h,float r){float a=r*r;float a2=a*a;float nh=max(dot(n,h),0.0);float d=nh*nh*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
 float geometrySchlickGGX(float nv,float r){float k=(r+1.0)*(r+1.0)/8.0;return nv/max(nv*(1.0-k)+k,0.0001);}
@@ -156,6 +169,78 @@ float calculateDirectionalShadow(vec3 n,vec3 l){
   return 0.0;
 }
 
+float calculateLocalSpotShadow(int shadowIndex, vec3 geometricNormal, vec3 lightDirectionToLight) {
+  if (shadowIndex < 0 || shadowIndex >= 4) return 0.0;
+  vec3 receiverPosition = worldPosition + normalize(geometricNormal) * 0.0015;
+  vec4 projected = drawData.localSpotShadowViewProjection[shadowIndex] *
+                   vec4(receiverPosition, 1.0);
+  if (projected.w <= 0.0) return 0.0;
+  vec3 q = projected.xyz / projected.w;
+  vec2 uv = q.xy * 0.5 + 0.5;
+  if (q.z <= 0.0 || q.z >= 1.0 || uv.x <= 0.0 || uv.x >= 1.0 ||
+      uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
+  float ndotl = max(dot(normalize(geometricNormal), normalize(lightDirectionToLight)), 0.0);
+  float depthBias = max(0.00045, 0.0022 * (1.0 - ndotl));
+  vec2 texel = 1.0 / vec2(textureSize(localSpotShadowMap, 0).xy);
+  int filterRadius = clamp(int(drawData.shadowQualitySettings.y + 0.5), 0, 2);
+  int sampleCount = 0;
+  float shadow = 0.0;
+  for (int y = -2; y <= 2; ++y) {
+    for (int x = -2; x <= 2; ++x) {
+      if (abs(x) > filterRadius || abs(y) > filterRadius) continue;
+      vec2 sampleUv = uv + vec2(float(x), float(y)) * texel;
+      float storedDepth = texture(localSpotShadowMap,
+                                  vec3(sampleUv, float(shadowIndex))).r;
+      shadow += q.z - depthBias > storedDepth ? 1.0 : 0.0;
+      ++sampleCount;
+    }
+  }
+  return shadow / float(max(sampleCount, 1));
+}
+
+float calculateLocalPointShadow(int shadowIndex, vec3 geometricNormal,
+                                 vec3 lightDirectionToLight, vec3 lightPosition) {
+  if (shadowIndex < 0 || shadowIndex >= 2) return 0.0;
+  vec3 fromLight = worldPosition - lightPosition;
+  vec3 absoluteDirection = abs(fromLight);
+  int faceIndex;
+  if (absoluteDirection.x >= absoluteDirection.y &&
+      absoluteDirection.x >= absoluteDirection.z) {
+    faceIndex = fromLight.x >= 0.0 ? 0 : 1; // +X, -X
+  } else if (absoluteDirection.y >= absoluteDirection.z) {
+    faceIndex = fromLight.y >= 0.0 ? 2 : 3; // +Y, -Y
+  } else {
+    faceIndex = fromLight.z >= 0.0 ? 4 : 5; // +Z, -Z
+  }
+  int layer = shadowIndex * 6 + faceIndex;
+  vec3 receiverPosition = worldPosition + normalize(geometricNormal) * 0.0015;
+  vec4 projected = drawData.localPointShadowViewProjection[layer] *
+                   vec4(receiverPosition, 1.0);
+  if (projected.w <= 0.0) return 0.0;
+  vec3 q = projected.xyz / projected.w;
+  vec2 uv = q.xy * 0.5 + 0.5;
+  if (q.z <= 0.0 || q.z >= 1.0 || uv.x <= 0.0 || uv.x >= 1.0 ||
+      uv.y <= 0.0 || uv.y >= 1.0) return 0.0;
+  float ndotl = max(dot(normalize(geometricNormal),
+                        normalize(lightDirectionToLight)), 0.0);
+  float depthBias = max(0.00055, 0.0025 * (1.0 - ndotl));
+  vec2 texel = 1.0 / vec2(textureSize(localPointShadowMap, 0).xy);
+  int filterRadius = clamp(int(drawData.shadowQualitySettings.y + 0.5), 0, 2);
+  int sampleCount = 0;
+  float shadow = 0.0;
+  for (int y = -2; y <= 2; ++y) {
+    for (int x = -2; x <= 2; ++x) {
+      if (abs(x) > filterRadius || abs(y) > filterRadius) continue;
+      vec2 sampleUv = uv + vec2(float(x), float(y)) * texel;
+      float storedDepth = texture(localPointShadowMap,
+                                  vec3(sampleUv, float(layer))).r;
+      shadow += q.z - depthBias > storedDepth ? 1.0 : 0.0;
+      ++sampleCount;
+    }
+  }
+  return shadow / float(max(sampleCount, 1));
+}
+
 vec3 cascadeDebugColor(int cascade){
   if(cascade==0)return vec3(0.95,0.24,0.20);
   if(cascade==1)return vec3(0.20,0.85,0.35);
@@ -176,6 +261,56 @@ vec3 shadePbr(vec3 base,vec3 n,vec3 v,vec3 l,vec3 radiance,float metallic,float 
   return (baseLayer+vec3(clearcoat*cs))*radiance*nl*visibility;
 }
 vec3 shadeToon(vec3 base,vec3 n,vec3 l,vec3 lc){float ndl=max(dot(n,l),0.0);float band=ndl<0.28?0.34:(ndl<0.66?0.68:1.0);return base*lc*band+base*0.08;}
+vec3 shadeToonDirect(vec3 base,vec3 n,vec3 l,vec3 radiance){
+  float ndl=max(dot(n,l),0.0);
+  float band=ndl<0.28?0.34:(ndl<0.66?0.68:1.0);
+  return base*radiance*band;
+}
+vec3 shadeLocalLights(vec3 base,vec3 n,vec3 geometricNormal,vec3 v,vec3 worldPosition,
+                      float metallic,float roughness,float clearcoat,
+                      float coatRoughness,int shadingModel){
+  vec3 total=vec3(0.0);
+  int lightCount=clamp(int(drawData.localLightSettings.x+0.5),0,16);
+  for(int index=0;index<16;++index){
+    if(index>=lightCount)break;
+    LocalLightData light=drawData.localLights[index];
+    vec3 toLight=light.positionRange.xyz-worldPosition;
+    float distanceSquared=dot(toLight,toLight);
+    if(distanceSquared<=1.0e-8)continue;
+    float distanceToLight=sqrt(distanceSquared);
+    float range=max(light.positionRange.w,0.05);
+    if(distanceToLight>=range)continue;
+    vec3 l=toLight/distanceToLight;
+    float rangeRatio=distanceToLight/range;
+    float rangeFade=clamp(1.0-pow(rangeRatio,4.0),0.0,1.0);
+    float attenuation=(rangeFade*rangeFade)/max(distanceSquared,0.01);
+    if(light.typeInnerCos.x>0.5){
+      vec3 spotDirection=normalize(light.directionOuterCos.xyz);
+      float coneCosine=dot(-l,spotDirection);
+      float cone=smoothstep(light.directionOuterCos.w,light.typeInnerCos.y,coneCosine);
+      attenuation*=cone;
+    }
+    if(attenuation<=0.0)continue;
+    vec3 radiance=max(light.colorIntensity.rgb,vec3(0.0))*
+                  max(light.colorIntensity.w,0.0)*attenuation;
+    if (light.typeInnerCos.w > 0.5) {
+      int shadowIndex = int(floor(light.typeInnerCos.z + 0.5));
+      if (light.typeInnerCos.x > 0.5) {
+        radiance *= 1.0 - calculateLocalSpotShadow(shadowIndex, geometricNormal, l);
+      } else {
+        radiance *= 1.0 - calculateLocalPointShadow(
+          shadowIndex, geometricNormal, l, light.positionRange.xyz);
+      }
+    }
+    if(shadingModel==0){
+      total+=shadePbr(base,n,v,l,radiance,metallic,roughness,1.0,
+                      clearcoat,coatRoughness);
+    }else if(shadingModel==1){
+      total+=shadeToonDirect(base,n,l,radiance);
+    }
+  }
+  return total;
+}
 vec3 multiBounceDiffuseVisibility(vec3 albedo,float ao){
   vec3 a=2.0404*albedo-0.3324;
   vec3 b=-4.7951*albedo+0.6417;
@@ -186,22 +321,31 @@ float specularOcclusion(float nDotV,float ao,float roughness){
   float exponent=exp2(-16.0*roughness-1.0);
   return clamp(pow(max(nDotV+ao,0.0),exponent)-1.0+ao,0.0,1.0);
 }
+vec3 rotateEnvironmentDirection(vec3 direction,float radians){
+  float c=cos(radians);
+  float s=sin(radians);
+  return vec3(c*direction.x-s*direction.z,direction.y,s*direction.x+c*direction.z);
+}
 vec3 shadeImageBasedLighting(vec3 base,vec3 n,vec3 v,float metallic,float roughness,float ao,
                              float clearcoat,float clearcoatRoughness){
   float nDotV=max(dot(n,v),0.001);
   vec3 f0=mix(vec3(0.04),base,metallic);
   vec3 fresnel=fresnelSchlickRoughness(nDotV,f0,roughness);
   vec3 diffuseWeight=(vec3(1.0)-fresnel)*(1.0-metallic);
-  vec3 diffuseIrradiance=texture(irradianceMap,n).rgb;
+  float environmentRotation=drawData.environmentSettings.y;
+  vec3 diffuseDirection=rotateEnvironmentDirection(n,environmentRotation);
+  vec3 diffuseIrradiance=texture(irradianceMap,diffuseDirection).rgb;
   vec3 reflectionDirection=reflect(-v,n);
+  vec3 environmentReflectionDirection=rotateEnvironmentDirection(
+    reflectionDirection,environmentRotation);
   float maxReflectionMip=float(max(textureQueryLevels(prefilteredEnvironmentMap)-1,0));
-  vec3 prefiltered=textureLod(prefilteredEnvironmentMap,reflectionDirection,
+  vec3 prefiltered=textureLod(prefilteredEnvironmentMap,environmentReflectionDirection,
                               roughness*maxReflectionMip).rgb;
   vec2 brdf=texture(brdfIntegrationLut,vec2(nDotV,roughness)).rg;
   vec3 specular=prefiltered*(fresnel*brdf.x+brdf.y);
   if(clearcoat>0.001){
     float coatF=0.04+0.96*pow(clamp(1.0-nDotV,0.0,1.0),5.0);
-    vec3 coatPrefiltered=textureLod(prefilteredEnvironmentMap,reflectionDirection,
+    vec3 coatPrefiltered=textureLod(prefilteredEnvironmentMap,environmentReflectionDirection,
                                     clearcoatRoughness*maxReflectionMip).rgb;
     vec2 coatBrdf=texture(brdfIntegrationLut,vec2(nDotV,clearcoatRoughness)).rg;
     vec3 coatSpecular=coatPrefiltered*(vec3(coatF)*coatBrdf.x+vec3(coatBrdf.y));
@@ -214,10 +358,10 @@ vec3 shadeImageBasedLighting(vec3 base,vec3 n,vec3 v,float metallic,float roughn
 
   // Preserve broad specular environment energy in open views while suppressing
   // reflections inside deeply occluded, rough creases.
-  vec3 sharpEnvironment=texture(environmentMap,reflectionDirection).rgb;
+  vec3 sharpEnvironment=texture(environmentMap,environmentReflectionDirection).rgb;
   specular=mix(specular,sharpEnvironment*fresnel,1.0-smoothstep(0.0,0.08,roughness));
   specular*=specularOcclusion(nDotV,ao,roughness);
-  return diffuse+specular;
+  return (diffuse+specular)*max(drawData.environmentSettings.x,0.0);
 }
 void main(){
   vec4 baseSample=texture(baseColorMap,texCoord);
@@ -251,6 +395,10 @@ void main(){
   else {
     color=shadePbr(weatheredBase,n,v,l,light,metallic,effectiveRoughness,visibility,clearcoat,coatRoughness);
     color+=shadeImageBasedLighting(weatheredBase,n,v,metallic,effectiveRoughness,ao,clearcoat,coatRoughness);
+  }
+  if(model==0||model==1){
+    color+=shadeLocalLights(model==1?base:weatheredBase,n,geometricNormal,v,worldPosition,
+      metallic,effectiveRoughness,clearcoat,coatRoughness,model);
   }
   color+=drawData.emissiveData.rgb*max(drawData.emissiveData.w,0.0)*texture(emissiveMap,texCoord).rgb;
   if(drawData.shadowSettings.w>0.5&&drawData.cameraForward.w>0.5&&drawData.lightColor.a>0.5){

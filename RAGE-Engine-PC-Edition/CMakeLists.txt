@@ -177,6 +177,34 @@ if(BUILD_TESTING)
  endif()
  add_test(NAME rage_scene_hierarchy_and_components COMMAND rage_scene_tests)
 
+ add_executable(rage_local_light_tests
+  tests/LocalLightTests.cpp
+  src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
+ target_include_directories(rage_local_light_tests PRIVATE src)
+ target_link_libraries(rage_local_light_tests PRIVATE
+  glm::glm nlohmann_json::nlohmann_json assimp::assimp)
+ target_compile_definitions(rage_local_light_tests PRIVATE
+  GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+ if(MSVC)
+  target_compile_options(rage_local_light_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_local_light_scene_roundtrip_and_limit COMMAND rage_local_light_tests)
+
+ add_executable(rage_photographic_benchmark_tests
+  tests/PhotographicBenchmarkSceneTests.cpp
+  src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
+ target_include_directories(rage_photographic_benchmark_tests PRIVATE src)
+ target_link_libraries(rage_photographic_benchmark_tests PRIVATE
+  glm::glm nlohmann_json::nlohmann_json assimp::assimp)
+ target_compile_definitions(rage_photographic_benchmark_tests PRIVATE
+  GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+ if(MSVC)
+  target_compile_options(rage_photographic_benchmark_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_photographic_benchmark_scene_roundtrip
+  COMMAND rage_photographic_benchmark_tests
+  "${CMAKE_CURRENT_SOURCE_DIR}/examples/PhotographicBenchmark/Assets/Scenes/PhotographicBenchmark.ragescene")
+
  add_executable(rage_model_import_tests tests/ModelImporterTests.cpp src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
  target_include_directories(rage_model_import_tests PRIVATE src)
  target_link_libraries(rage_model_import_tests PRIVATE glm::glm nlohmann_json::nlohmann_json assimp::assimp)
@@ -254,6 +282,13 @@ if(BUILD_TESTING)
   target_compile_options(rage_cloud_settings_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_volumetric_cloud_settings COMMAND rage_cloud_settings_tests)
+
+ add_executable(rage_material_texture_mipmap_tests tests/MaterialTextureMipmapsTests.cpp)
+ target_include_directories(rage_material_texture_mipmap_tests PRIVATE src)
+ if(MSVC)
+  target_compile_options(rage_material_texture_mipmap_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_material_texture_mipmaps COMMAND rage_material_texture_mipmap_tests)
 
  add_executable(rage_cloud_noise_tests tests/CloudNoiseDataTests.cpp)
  target_include_directories(rage_cloud_noise_tests PRIVATE src)

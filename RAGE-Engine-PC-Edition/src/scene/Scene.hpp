@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 #include <cstdint>
+#include <cstddef>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -14,7 +15,8 @@ enum class EntityKind : std::uint8_t {
   Mesh = 0,
   Empty = 1,
   Camera = 2,
-  DirectionalLight = 3
+  DirectionalLight = 3,
+  LocalLight = 4
 };
 
 struct TransformComponent {
@@ -83,6 +85,33 @@ struct DirectionalLightComponent {
   bool castShadows{true};
 };
 
+enum class LocalLightType : std::uint8_t { Point = 0, Spot = 1 };
+
+struct LocalLightComponent {
+  LocalLightType type{LocalLightType::Point};
+  glm::vec3 color{1.0F};
+  float intensity{35.0F};
+  float range{10.0F};
+  glm::vec3 direction{0.0F, -1.0F, 0.0F};
+  float innerConeDegrees{18.0F};
+  float outerConeDegrees{30.0F};
+  bool castShadows{true};
+};
+
+inline constexpr std::size_t kMaxLocalLights = 16;
+
+struct LocalLightRenderData {
+  LocalLightType type{LocalLightType::Point};
+  glm::vec3 position{0.0F};
+  glm::vec3 color{1.0F};
+  float intensity{0.0F};
+  float range{0.05F};
+  glm::vec3 direction{0.0F, -1.0F, 0.0F};
+  float innerConeDegrees{18.0F};
+  float outerConeDegrees{30.0F};
+  bool castShadows{true};
+};
+
 struct ScriptComponent {
   std::string assetPath;
   bool enabled{true};
@@ -107,6 +136,7 @@ struct Entity {
   std::optional<MaterialComponent> material;
   std::optional<CameraComponent> camera;
   std::optional<DirectionalLightComponent> directionalLight;
+  std::optional<LocalLightComponent> localLight;
   std::optional<RigidBodyComponent> rigidBody;
   std::optional<ScriptComponent> script;
 };
@@ -117,6 +147,7 @@ struct RenderInstance {
   std::shared_ptr<const MeshGeometry> mesh;
   MaterialComponent material;
   DirectionalLightComponent directionalLight;
+  std::shared_ptr<const std::vector<LocalLightRenderData>> localLights;
   bool castShadows{true};
   bool receiveShadows{true};
 };

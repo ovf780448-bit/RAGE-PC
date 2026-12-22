@@ -1,6 +1,6 @@
 # RAGE PC
 
-RAGE PC Edition 0.23.0 is a Windows-first C++20 game-engine project.
+RAGE PC Edition 0.24.0 is a Windows-first C++20 game-engine project.
 
 ## Source layout
 
@@ -31,6 +31,14 @@ The editor executable is produced at:
 ```
 out/build/windows-x64-release/Release/RAGEEditor.exe
 ```
+
+## Renderer update
+
+The next graphics milestone is documented in the [RAGE PC 0.24 Renderer Revival roadmap](RAGE-Engine-PC-Edition/docs/PC_0_24_RENDERER_REVIVAL.md). It records the current Vulkan renderer baseline, distinguishes the desktop implementation from archived mobile references, and defines staged work for lighting, shadows, reflections and volumetric clouds.
+
+## Photographic renderer benchmark
+
+A self-contained reference project is available at [examples/PhotographicBenchmark](RAGE-Engine-PC-Edition/examples/PhotographicBenchmark/README.md). Open its `RAGEProject.json` in the editor to load the repeatable material/light test scene. It uses built-in meshes only and requires no third-party assets.
 
 ## Portable model import
 

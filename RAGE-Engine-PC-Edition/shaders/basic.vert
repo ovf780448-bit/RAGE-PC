@@ -13,12 +13,23 @@ layout(location=5) out vec4 shadowPosition2;
 layout(location=6) out vec2 texCoord;
 layout(location=7) out vec4 worldTangent;
 layout(location=8) out vec4 shadowPosition3;
+struct LocalLightData {
+  vec4 positionRange;
+  vec4 colorIntensity;
+  vec4 directionOuterCos;
+  vec4 typeInnerCos;
+};
 layout(set=0,binding=0,std140) uniform DrawData {
   mat4 model; vec4 baseColor; vec4 materialParams; vec4 emissiveData;
   vec4 lightDirectionIntensity; vec4 lightColor; vec4 cameraPosition; vec4 cameraForward;
   mat4 lightViewProjection[4]; vec4 shadowCascadeSplits; vec4 shadowCascadeTexelWorldSize;
   vec4 shadowSettings; vec4 surfaceParams;
   vec4 shadowFilterSettings; vec4 shadowQualitySettings;
+  vec4 environmentSettings; // IBL intensity, environment Y rotation in radians
+  vec4 localLightSettings;
+  LocalLightData localLights[16];
+  mat4 localSpotShadowViewProjection[4];
+  mat4 localPointShadowViewProjection[12];
 } drawData;
 layout(push_constant) uniform TransformBlock { mat4 modelViewProjection; } transformData;
 void main() {

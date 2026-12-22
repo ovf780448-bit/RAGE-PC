@@ -2,6 +2,12 @@
 
 layout(location = 0) in vec2 uv;
 layout(location = 0) out vec4 outColor;
+struct LocalLightData {
+  vec4 positionRange;
+  vec4 colorIntensity;
+  vec4 directionOuterCos;
+  vec4 typeInnerCos;
+};
 layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   mat4 model;
   vec4 baseColor;
@@ -10,6 +16,19 @@ layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   vec4 lightDirectionIntensity;
   vec4 lightColor;
   vec4 cameraPosition;
+  vec4 cameraForward;
+  mat4 lightViewProjection[4];
+  vec4 shadowCascadeSplits;
+  vec4 shadowCascadeTexelWorldSize;
+  vec4 shadowSettings;
+  vec4 surfaceParams;
+  vec4 shadowFilterSettings;
+  vec4 shadowQualitySettings;
+  vec4 environmentSettings;
+  vec4 localLightSettings;
+  LocalLightData localLights[16];
+  mat4 localSpotShadowViewProjection[4];
+  mat4 localPointShadowViewProjection[12];
 } lightData;
 layout(set = 0, binding = 7) uniform samplerCube environmentMap;
 
@@ -25,6 +44,12 @@ float hash31(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.yxz + 33.33);
   return fract((p.x + p.y) * p.z);
+}
+
+// Stable interleaved-gradient dither avoids frame-to-frame ray-start flicker.
+// Temporal cloud accumulation can later rotate this pattern with a validated history buffer.
+float interleavedGradientNoise(vec2 pixel) {
+  return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
 float noise3(vec3 p) {
@@ -112,7 +137,7 @@ vec3 integrateVolumetricCloud(vec3 origin, vec3 rayDirection, vec3 skyRadiance,
   int viewSteps = clamp(int(sky.cloudLighting.x + 0.5), 12, 56);
   int lightSteps = clamp(int(sky.cloudLighting.y + 0.5), 1, 6);
   float stepLength = (endDistance - startDistance) / float(viewSteps);
-  float jitter = hash31(vec3(gl_FragCoord.xy, mod(sky.cloudLighting.w, 4096.0)));
+  float jitter = interleavedGradientNoise(gl_FragCoord.xy);
   float t = startDistance + stepLength * jitter;
   float transmittance = 1.0;
   vec3 cloudRadiance = vec3(0.0);
@@ -158,6 +183,14 @@ vec3 integrateVolumetricCloud(vec3 origin, vec3 rayDirection, vec3 skyRadiance,
   return max(skyRadiance * transmittance + cloudRadiance, vec3(0.0));
 }
 
+vec3 rotateEnvironmentDirection(vec3 direction,float radians) {
+  float c = cos(radians);
+  float s = sin(radians);
+  return vec3(c * direction.x - s * direction.z,
+              direction.y,
+              s * direction.x + c * direction.z);
+}
+
 void main() {
   const vec2 ndc = uv * 2.0 - 1.0;
   vec4 farPoint = sky.inverseViewProjection * vec4(ndc, 1.0, 1.0);
@@ -165,7 +198,11 @@ void main() {
     ? (farPoint.w < 0.0 ? -1.0e-6 : 1.0e-6) : farPoint.w;
   const vec3 cameraPosition = lightData.cameraPosition.xyz;
   const vec3 rayDirection = normalize(farPoint.xyz / farW - cameraPosition);
-  const vec3 skyRadiance = max(textureLod(environmentMap, rayDirection, 0.0).rgb, vec3(0.0));
+  const vec3 environmentDirection = rotateEnvironmentDirection(
+    rayDirection, lightData.environmentSettings.y);
+  const vec3 skyRadiance = max(
+    textureLod(environmentMap, environmentDirection, 0.0).rgb, vec3(0.0)) *
+    max(lightData.environmentSettings.x, 0.0);
   const vec3 sunDirection = normalize(-lightData.lightDirectionIntensity.xyz);
   const vec3 sunColor = max(lightData.lightColor.rgb, vec3(0.0)) *
                        max(lightData.lightDirectionIntensity.w, 0.0);
