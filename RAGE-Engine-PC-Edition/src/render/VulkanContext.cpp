@@ -180,8 +180,9 @@ struct alignas(16) DrawUniformData {
   std::array<LocalLightUniformData, kMaxLocalLights> localLights{};
   std::array<glm::mat4, 4> localSpotShadowViewProjection{
     glm::mat4(1.0F), glm::mat4(1.0F), glm::mat4(1.0F), glm::mat4(1.0F)};
+  std::array<glm::mat4, 12> localPointShadowViewProjection{};
 };
-static_assert(sizeof(DrawUniformData) == 1840,
+static_assert(sizeof(DrawUniformData) == 2608,
               "Draw uniform block must match std140 shader layout.");
 static_assert(offsetof(DrawUniformData, shadowCascadeSplits) == 432 &&
               offsetof(DrawUniformData, shadowCascadeTexelWorldSize) == 448 &&
@@ -192,7 +193,8 @@ static_assert(offsetof(DrawUniformData, shadowCascadeSplits) == 432 &&
               offsetof(DrawUniformData, environmentSettings) == 528 &&
               offsetof(DrawUniformData, localLightSettings) == 544 &&
               offsetof(DrawUniformData, localLights) == 560 &&
-              offsetof(DrawUniformData, localSpotShadowViewProjection) == 1584,
+              offsetof(DrawUniformData, localSpotShadowViewProjection) == 1584 &&
+              offsetof(DrawUniformData, localPointShadowViewProjection) == 1840,
               "Shadow and environment uniform fields must match the GLSL std140 layout.");
 
 struct SwapchainSupport {
@@ -881,7 +883,7 @@ void VulkanContext::destroyImportedMeshBuffers() {
 }
 
 bool VulkanContext::createDrawDescriptorResources() {
-  std::array<VkDescriptorSetLayoutBinding, 12> bindings{};
+  std::array<VkDescriptorSetLayoutBinding, 13> bindings{};
   bindings[0].binding = 0; bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
   bindings[0].descriptorCount = 1; bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
   for (std::uint32_t binding = 1; binding < static_cast<std::uint32_t>(bindings.size()); ++binding) {
@@ -896,7 +898,7 @@ bool VulkanContext::createDrawDescriptorResources() {
                "vkCreateDescriptorSetLayout(draw data)")) return false;
   std::array<VkDescriptorPoolSize, 2> sizes{{
     {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8192},
-    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192U * 11U}
+    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192U * 12U}
   }};
   VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
   pool.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT; pool.maxSets = 8192;
@@ -914,6 +916,7 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
   if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || drawDescriptorPool_ == VK_NULL_HANDLE ||
       shadowSampler_ == VK_NULL_HANDLE || shadowImageView_ == VK_NULL_HANDLE ||
       localSpotShadowImageView_ == VK_NULL_HANDLE ||
+      localPointShadowImageView_ == VK_NULL_HANDLE ||
       defaultWhiteTexture_.view == VK_NULL_HANDLE || defaultNormalTexture_.view == VK_NULL_HANDLE ||
       environmentMap_.view == VK_NULL_HANDLE || irradianceMap_.view == VK_NULL_HANDLE ||
       prefilteredEnvironmentMap_.view == VK_NULL_HANDLE || brdfIntegrationLut_.view == VK_NULL_HANDLE) return false;
@@ -958,6 +961,10 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
     localSpotShadowInfo.sampler = shadowSampler_;
     localSpotShadowInfo.imageView = localSpotShadowImageView_;
     localSpotShadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    VkDescriptorImageInfo localPointShadowInfo{};
+    localPointShadowInfo.sampler = shadowSampler_;
+    localPointShadowInfo.imageView = localPointShadowImageView_;
+    localPointShadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
     const std::array<VkDescriptorImageInfo,9> fallbackInfos{{
       {defaultWhiteTexture_.sampler, defaultWhiteTexture_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -970,7 +977,7 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
       {prefilteredEnvironmentMap_.sampler, prefilteredEnvironmentMap_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
       {brdfIntegrationLut_.sampler, brdfIntegrationLut_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
     }};
-    std::array<VkWriteDescriptorSet,12> writes{};
+    std::array<VkWriteDescriptorSet,13> writes{};
     writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     writes[0].dstSet = resources.descriptorSets[frame];
     writes[0].dstBinding = 0;
@@ -997,6 +1004,12 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
     writes[11].descriptorCount = 1;
     writes[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     writes[11].pImageInfo = &localSpotShadowInfo;
+    writes[12].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[12].dstSet = resources.descriptorSets[frame];
+    writes[12].dstBinding = 12;
+    writes[12].descriptorCount = 1;
+    writes[12].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    writes[12].pImageInfo = &localPointShadowInfo;
     vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
   }
 
@@ -1851,6 +1864,7 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
     ? (std::min)(instance.localLights->size(), kMaxLocalLights) : 0U;
   data.localLightSettings.x = static_cast<float>(localLightCount);
   data.localSpotShadowViewProjection = localSpotShadowViewProjections_;
+  data.localPointShadowViewProjection = localPointShadowViewProjections_;
   constexpr float degreesToRadians = 0.01745329251994329577F;
   for (std::size_t index = 0; index < localLightCount; ++index) {
     const auto& light = (*instance.localLights)[index];
@@ -2986,7 +3000,8 @@ bool VulkanContext::createToneMappingPipeline() {
 }
 
 bool VulkanContext::createShadowResources() {
-  if (shadowImage_ != VK_NULL_HANDLE && localSpotShadowImage_ != VK_NULL_HANDLE) return true;
+  if (shadowImage_ != VK_NULL_HANDLE && localSpotShadowImage_ != VK_NULL_HANDLE &&
+      localPointShadowImage_ != VK_NULL_HANDLE) return true;
   VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
   image.imageType = VK_IMAGE_TYPE_2D;
   image.extent = {shadowExtent_.width, shadowExtent_.height, 1};
@@ -3098,6 +3113,68 @@ bool VulkanContext::createShadowResources() {
                  "vkCreateImageView(local spot shadow layer)")) return false;
   }
 
+  VkImageCreateInfo pointImage{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  pointImage.imageType = VK_IMAGE_TYPE_2D;
+  pointImage.extent = {localPointShadowExtent_.width, localPointShadowExtent_.height, 1};
+  pointImage.mipLevels = 1;
+  pointImage.arrayLayers = kMaxLocalPointShadowCount * kCubeShadowFaceCount;
+  pointImage.format = depthFormat_;
+  pointImage.tiling = VK_IMAGE_TILING_OPTIMAL;
+  pointImage.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  pointImage.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+  pointImage.samples = VK_SAMPLE_COUNT_1_BIT;
+  pointImage.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  if (!checkVk(vkCreateImage(device_, &pointImage, nullptr, &localPointShadowImage_),
+               "vkCreateImage(local point shadow array)")) return false;
+
+  VkMemoryRequirements pointRequirements{};
+  vkGetImageMemoryRequirements(device_, localPointShadowImage_, &pointRequirements);
+  VkMemoryAllocateInfo pointAllocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  pointAllocation.allocationSize = pointRequirements.size;
+  try {
+    pointAllocation.memoryTypeIndex = findMemoryType(
+      pointRequirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << std::endl;
+    return false;
+  }
+  if (!checkVk(vkAllocateMemory(device_, &pointAllocation, nullptr,
+                               &localPointShadowImageMemory_),
+               "vkAllocateMemory(local point shadows)")) return false;
+  if (!checkVk(vkBindImageMemory(device_, localPointShadowImage_,
+                                 localPointShadowImageMemory_, 0),
+               "vkBindImageMemory(local point shadows)")) return false;
+
+  VkImageViewCreateInfo pointArrayView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  pointArrayView.image = localPointShadowImage_;
+  pointArrayView.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+  pointArrayView.format = depthFormat_;
+  pointArrayView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+  pointArrayView.subresourceRange.baseMipLevel = 0;
+  pointArrayView.subresourceRange.levelCount = 1;
+  pointArrayView.subresourceRange.baseArrayLayer = 0;
+  pointArrayView.subresourceRange.layerCount =
+    kMaxLocalPointShadowCount * kCubeShadowFaceCount;
+  if (!checkVk(vkCreateImageView(device_, &pointArrayView, nullptr,
+                                 &localPointShadowImageView_),
+               "vkCreateImageView(local point shadow array)")) return false;
+
+  for (std::uint32_t layer = 0;
+       layer < kMaxLocalPointShadowCount * kCubeShadowFaceCount; ++layer) {
+    VkImageViewCreateInfo layerView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    layerView.image = localPointShadowImage_;
+    layerView.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    layerView.format = depthFormat_;
+    layerView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    layerView.subresourceRange.baseMipLevel = 0;
+    layerView.subresourceRange.levelCount = 1;
+    layerView.subresourceRange.baseArrayLayer = layer;
+    layerView.subresourceRange.layerCount = 1;
+    if (!checkVk(vkCreateImageView(device_, &layerView, nullptr,
+                                   &localPointShadowViews_[layer]),
+                 "vkCreateImageView(local point shadow face)")) return false;
+  }
+
   VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
   sampler.magFilter = VK_FILTER_NEAREST;
   sampler.minFilter = VK_FILTER_NEAREST;
@@ -3115,7 +3192,8 @@ bool VulkanContext::createShadowResources() {
 
 bool VulkanContext::refreshShadowDescriptors() {
   if (device_ == VK_NULL_HANDLE || shadowSampler_ == VK_NULL_HANDLE ||
-      shadowImageView_ == VK_NULL_HANDLE || localSpotShadowImageView_ == VK_NULL_HANDLE) return false;
+      shadowImageView_ == VK_NULL_HANDLE || localSpotShadowImageView_ == VK_NULL_HANDLE ||
+      localPointShadowImageView_ == VK_NULL_HANDLE) return false;
   VkDescriptorImageInfo imageInfo{};
   imageInfo.sampler = shadowSampler_;
   imageInfo.imageView = shadowImageView_;
@@ -3124,10 +3202,14 @@ bool VulkanContext::refreshShadowDescriptors() {
   localImageInfo.sampler = shadowSampler_;
   localImageInfo.imageView = localSpotShadowImageView_;
   localImageInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  VkDescriptorImageInfo pointImageInfo{};
+  pointImageInfo.sampler = shadowSampler_;
+  pointImageInfo.imageView = localPointShadowImageView_;
+  pointImageInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
   for (const auto& [entityId, resources] : drawUniformResources_) {
     (void)entityId;
     for (const auto descriptorSet : resources.descriptorSets) {
-      std::array<VkWriteDescriptorSet, 2> writes{};
+      std::array<VkWriteDescriptorSet, 3> writes{};
       writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
       writes[0].dstSet = descriptorSet;
       writes[0].dstBinding = 1;
@@ -3140,6 +3222,12 @@ bool VulkanContext::refreshShadowDescriptors() {
       writes[1].descriptorCount = 1;
       writes[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
       writes[1].pImageInfo = &localImageInfo;
+      writes[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[2].dstSet = descriptorSet;
+      writes[2].dstBinding = 12;
+      writes[2].descriptorCount = 1;
+      writes[2].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      writes[2].pImageInfo = &pointImageInfo;
       vkUpdateDescriptorSets(device_, static_cast<std::uint32_t>(writes.size()),
                              writes.data(), 0, nullptr);
     }
@@ -3197,6 +3285,19 @@ bool VulkanContext::createShadowFramebuffer() {
     if (!checkVk(vkCreateFramebuffer(device_, &info, nullptr,
                                      &localSpotShadowFramebuffers_[slot]),
                  "vkCreateFramebuffer(local spot shadow layer)")) return false;
+  }
+  for (std::uint32_t layer = 0;
+       layer < kMaxLocalPointShadowCount * kCubeShadowFaceCount; ++layer) {
+    VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    info.renderPass = shadowRenderPass_;
+    info.attachmentCount = 1;
+    info.pAttachments = &localPointShadowViews_[layer];
+    info.width = localPointShadowExtent_.width;
+    info.height = localPointShadowExtent_.height;
+    info.layers = 1;
+    if (!checkVk(vkCreateFramebuffer(device_, &info, nullptr,
+                                     &localPointShadowFramebuffers_[layer]),
+                 "vkCreateFramebuffer(local point shadow face)")) return false;
   }
   return true;
 }
