@@ -4374,7 +4374,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
   if (!ensureEnvironmentIbl()) return false;
 
   std::unordered_set<std::uint64_t> activeImportedIds;
-  std::unordered_set<std::uint64_t> activeDrawIds{0}; // Reserved uniform data for the editor grid.
+  std::unordered_set<std::uint64_t> activeDrawIds{0, std::numeric_limits<std::uint64_t>::max()}; // Editor grid and sky uniform resources.
   bool resourcesChanged = false;
 
   for (const auto& instance : instances) {
