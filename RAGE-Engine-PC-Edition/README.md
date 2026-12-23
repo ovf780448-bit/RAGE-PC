@@ -17,7 +17,7 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Camera input is updated before the editor draws selection bounds and gizmos, so camera motion and overlay projection use the same frame matrix. Wheel input is disabled over the toolbar and active ImGui widgets.
 - Manipulator pivots use the mesh bounds centre; rotate/scale preserve that centre for imported meshes with off-centre source origins.
 - Selection-box edges are clipped in Vulkan homogeneous clip space before perspective division to prevent detached yellow segments near camera clipping planes.
-- Versioned .ragescene scene save/load (format v10, including Point Light properties, layered materials, Rigid Body data and scene-relative model/material/script references; formats v1–v9 remain supported).
+- Versioned .ragescene scene save/load (format v11, including Point Light properties, dynamic sky palette, atmospheric conditions, layered materials, Rigid Body data and scene-relative asset references; formats v1–v10 remain supported).
 - Data-driven Render Graph that validates resource dependencies and schedules frame passes.
 - Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
 - Per-material shading selection: direct-lit PBR, three-band Toon and Unlit.
@@ -174,7 +174,7 @@ The resolver rejects missing files, remote or absolute URIs, symbolic links, and
 
 ## Portable scene references (0.22)
 
-New `.ragescene` files use serialization version 10. Absolute model, material texture and script paths are stored with an explicit `@scene/` prefix and a path relative to the scene file. When the project folder is moved, the loader resolves these references against the new scene location. Existing scene files from versions 1–9 remain readable with their original path behavior.
+New `.ragescene` files use serialization version 11. Absolute model, material texture and script paths are stored with an explicit `@scene/` prefix and a path relative to the scene file. Sky palette, horizon color and atmospheric conditions are saved with the scene. When the project folder is moved, the loader resolves these references against the new scene location. Existing scene files from versions 1–10 remain readable with their original path behavior and default atmosphere settings.
 
 ## Content Browser model packaging (0.22)
 
