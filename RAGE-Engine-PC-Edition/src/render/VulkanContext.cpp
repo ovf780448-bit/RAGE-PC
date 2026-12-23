@@ -4215,9 +4215,10 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
       }
       const auto basis = render::pointShadowFaceBasis(
         static_cast<render::PointShadowCubeFace>(face));
-      glm::mat4 projection = glm::perspective(
+      // The face up vectors already match Vulkan cube-sampler t coordinates.
+      // Keep a positive-height viewport without the usual scene-camera Y flip.
+      const glm::mat4 projection = glm::perspective(
         glm::radians(90.0F), 1.0F, 0.05F, farPlane);
-      projection[1][1] *= -1.0F;
       const glm::mat4 view = glm::lookAt(
         lightPosition, lightPosition + basis.direction, basis.up);
       pointLightViewProjections_[lightIndex][face] = projection * view;
