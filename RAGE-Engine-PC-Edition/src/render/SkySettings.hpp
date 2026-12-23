@@ -272,8 +272,11 @@ struct SkySettings {
     return mixSrgbLinear(transitionStartSrgb, transitionTargetSrgb, t * t * (3.0F - 2.0F * t));
   }
 
-  void setZenithColor(glm::vec3 target, float durationSeconds = 0.0F) noexcept {
-    const glm::vec3 start = currentZenithColorSrgb();
+  void setZenithColorAtPaletteHour(glm::vec3 target, float durationSeconds,
+                                    float currentSolarHour) noexcept {
+    const glm::vec3 start = transitionDurationSeconds > 0.0F
+      ? currentZenithColorSrgb()
+      : (useTimePalette ? skyPaletteColorAt(currentSolarHour) : zenithColorSrgb);
     target = glm::clamp(target, glm::vec3(0.0F), glm::vec3(1.0F));
     useTimePalette = false;
     transitionStartSrgb = start;
@@ -286,6 +289,12 @@ struct SkySettings {
       transitionStartSrgb = target;
       transitionTargetSrgb = target;
     }
+  }
+
+  // Convenience overload for callers that intentionally use the stored
+  // civil/manual time as their palette time.
+  void setZenithColor(glm::vec3 target, float durationSeconds = 0.0F) noexcept {
+    setZenithColorAtPaletteHour(target, durationSeconds, timeOfDayHours);
   }
 
   void setHorizonColor(glm::vec3 target) noexcept {
@@ -308,6 +317,29 @@ struct SkySettings {
     }
   }
 };
+
+[[nodiscard]] inline LocalClockReading clockForSkySettings(
+    const SkySettings& settings, LocalClockReading clock) noexcept {
+  if (!settings.useLocalTime) {
+    const float civilHours = std::clamp(settings.timeOfDayHours, 0.0F, 23.999F);
+    clock.hour = static_cast<int>(civilHours);
+    const float minuteRemainder =
+      (civilHours - static_cast<float>(clock.hour)) * 60.0F;
+    clock.minute = static_cast<int>(minuteRemainder);
+    clock.second = static_cast<int>(
+      (minuteRemainder - static_cast<float>(clock.minute)) * 60.0F);
+    clock.minuteOfDay = clock.hour * 60 + clock.minute;
+    clock.hourOfDay = civilHours;
+  }
+  return clock;
+}
+
+[[nodiscard]] inline SolarPosition solarPositionForSky(
+    const SkySettings& settings, LocalClockReading localClock) noexcept {
+  const auto clock = clockForSkySettings(settings, localClock);
+  return calculateSolarPosition(clock, settings.latitudeDegrees,
+                                settings.longitudeDegrees);
+}
 
 [[nodiscard]] inline SkySettings sanitizeSkySettings(SkySettings value) noexcept {
   const auto finiteOr = [](float number, float fallback) {
