@@ -1576,7 +1576,7 @@ bool VulkanContext::updateSkyUniform(const render::SkySettings& skySettings,
                                      std::uint32_t frameIndex) {
   const auto found = drawUniformResources_.find(std::numeric_limits<std::uint64_t>::max());
   if (found == drawUniformResources_.end() || frameIndex >= kFramesInFlight) return false;
-  const auto sky = render::sanitizeSkySettings(skySettings);
+  auto sky = render::sanitizeSkySettings(skySettings);
   auto localClock = render::readLocalClock();
   if (!sky.useLocalTime) {
     const float manualHours = std::clamp(sky.timeOfDayHours, 0.0F, 23.999F);
@@ -1590,6 +1590,9 @@ bool VulkanContext::updateSkyUniform(const render::SkySettings& skySettings,
   }
   const auto solar = render::calculateSolarPosition(
     localClock, sky.latitudeDegrees, sky.longitudeDegrees);
+  // The preset/transition start must use the same true-solar palette time that
+  // the fragment shader samples, not the civil clock displayed by the OS.
+  sky.timeOfDayHours = solar.solarTimeHours;
 
   DrawUniformData data;
   data.baseColor = glm::vec4(sky.currentZenithColorSrgb(), 1.0F);
