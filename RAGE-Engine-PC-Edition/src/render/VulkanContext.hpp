@@ -5,6 +5,7 @@
 #include "render/CloudSettings.hpp"
 #include "render/ShadowSettings.hpp"
 #include "render/ScreenSpaceSettings.hpp"
+#include "render/SkySettings.hpp"
 #include "scene/Scene.hpp"
 #include <array>
 #include <cstdint>
@@ -27,6 +28,7 @@ public:
                 float exposureEv, const render::ShadowSettings& shadowSettings,
                 const render::ScreenSpaceSettings& screenSpaceSettings,
                 const render::VolumetricCloudSettings& cloudSettings,
+                const render::SkySettings& skySettings,
                 float elapsedSeconds);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
@@ -70,6 +72,9 @@ private:
  bool ensureImportedMeshBuffers(const RenderInstance& instance);void destroyImportedMeshBuffers();
  bool createDrawDescriptorResources();bool ensureDrawUniformResources(std::uint64_t entityId);
  bool updateDrawUniform(const RenderInstance& instance,std::uint32_t frameIndex);
+ bool updateSkyUniform(const render::SkySettings& skySettings,
+                      const DirectionalLightComponent& skyLight,
+                      std::uint32_t frameIndex);
  bool updateDrawTextureDescriptors(const RenderInstance& instance,std::uint32_t frameIndex);
  bool createDefaultMaterialTextures();
  bool createDefaultIblResources();
