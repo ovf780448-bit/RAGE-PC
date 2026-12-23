@@ -32,6 +32,7 @@ int main() {
                 "  rage.sky.set_zenith_color('#00BFFF', 0.0)\n"
                 "  rage.sky.set_horizon_color('#DFECF7')\n"
                 "  rage.sky.set_conditions(120.0, 0.7, 0.2)\n"
+                "  rage.sky.set_location(-3.0, -60.0)\n"
                 "  rage.sky.use_local_time(false)\n"
                 "  rage.sky.set_time(12, 30)\n"
                 "  rage.sky.schedule_local('23:59', '#93B4D7', 2.0)\n"
@@ -71,6 +72,8 @@ int main() {
         std::abs(sky.altitudeMeters - 120.0F) > 1.0e-4F ||
         std::abs(sky.relativeHumidity - 0.7F) > 1.0e-4F ||
         std::abs(sky.aerosolPollution - 0.2F) > 1.0e-4F ||
+        std::abs(sky.latitudeDegrees + 3.0F) > 1.0e-4F ||
+        std::abs(sky.longitudeDegrees + 60.0F) > 1.0e-4F ||
         std::abs(sky.timeOfDayHours - 12.5F) > 1.0e-4F) {
       throw std::runtime_error("Lua sky controls did not update scene atmosphere.");
     }
