@@ -10,6 +10,14 @@ layout(set = 0, binding = 0, std140) uniform SkyLightingData {
   vec4 lightDirectionIntensity;
   vec4 lightColor;
   vec4 cameraPosition;
+  vec4 skyPalette0;
+  mat4 unusedLightViewProjection[4];
+  vec4 skyPalette1;
+  vec4 skyPalette2;
+  vec4 skyPalette3;
+  vec4 skyPalette4;
+  vec4 skyPalette5;
+  vec4 skyPaletteMode;
 } lightData;
 layout(set = 0, binding = 7) uniform samplerCube environmentMap;
 
@@ -68,23 +76,64 @@ float inverseAcesFittedChannel(float mapped) {
   return max(positiveRoot, 0.0);
 }
 
+vec3 srgbToLinearColor(vec3 v) {
+  return vec3(srgbToLinearChannel(v.r), srgbToLinearChannel(v.g), srgbToLinearChannel(v.b));
+}
+float linearToSrgbChannel(float v) {
+  v = max(v, 0.0);
+  return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+}
+vec3 linearToSrgbColor(vec3 v) {
+  return vec3(linearToSrgbChannel(v.r), linearToSrgbChannel(v.g), linearToSrgbChannel(v.b));
+}
+vec3 interpolateSkySwatches(vec3 a, vec3 b, float t) {
+  return linearToSrgbColor(mix(srgbToLinearColor(a), srgbToLinearColor(b), t));
+}
+vec3 timeOfDaySkySwatch(float hour) {
+  float t = clamp(hour, 5.5, 18.5);
+  if (t < 7.5) return interpolateSkySwatches(lightData.skyPalette0.rgb, lightData.skyPalette1.rgb, smoothstep(5.5, 7.5, t));
+  if (t < 9.5) return interpolateSkySwatches(lightData.skyPalette1.rgb, lightData.skyPalette2.rgb, smoothstep(7.5, 9.5, t));
+  if (t < 12.0) return interpolateSkySwatches(lightData.skyPalette2.rgb, lightData.skyPalette3.rgb, smoothstep(9.5, 12.0, t));
+  if (t < 15.0) return interpolateSkySwatches(lightData.skyPalette3.rgb, lightData.skyPalette4.rgb, smoothstep(12.0, 15.0, t));
+  return interpolateSkySwatches(lightData.skyPalette4.rgb, lightData.skyPalette5.rgb, smoothstep(15.0, 18.5, t));
+}
 vec3 evaluateSkyGradient(vec3 direction, vec3 atmosphereRadiance) {
-  const vec3 horizonSrgb = vec3(223.0, 236.0, 247.0) / 255.0; // #DFECF7
-  const vec3 zenithSrgb = vec3(141.0, 164.0, 188.0) / 255.0;  // #8DA4BC
+  const vec3 nightSrgb = vec3(0.018, 0.030, 0.064);
+  const vec3 twilightSrgb = vec3(0.98, 0.56, 0.39);
+  const vec3 aerosolHazeSrgb = vec3(0.67, 0.74, 0.80);
+  const float pi = 3.14159265359;
+
+  float hour = mod(lightData.materialParams.w, 24.0);
+  vec3 zenithSrgb = lightData.skyPaletteMode.x > 0.5
+    ? timeOfDaySkySwatch(hour) : lightData.baseColor.rgb;
+  vec3 horizonSrgb = lightData.emissiveData.rgb;
+  float solarElevation = sin((hour - 6.0) * pi / 12.0);
+  float daylight = smoothstep(-0.12, 0.10, solarElevation);
+  float twilight = 1.0 - smoothstep(0.04, 0.32, abs(solarElevation));
+  zenithSrgb = mix(nightSrgb, zenithSrgb, daylight);
+  horizonSrgb = mix(nightSrgb, horizonSrgb, daylight);
+  zenithSrgb = mix(zenithSrgb, twilightSrgb, twilight * 0.16);
+  horizonSrgb = mix(horizonSrgb, twilightSrgb, twilight * 0.55);
+
+  // Less molecular air at altitude makes the upper sky progressively darker.
+  float thinAir = smoothstep(1500.0, 30000.0, max(lightData.materialParams.z, 0.0));
+  zenithSrgb = mix(zenithSrgb, nightSrgb, thinAir * 0.92);
+  horizonSrgb = mix(horizonSrgb, nightSrgb, thinAir * 0.72);
+
+  // Humidity modulates aerosol haze through hygroscopic particle growth.
+  float humidity = clamp(lightData.materialParams.x, 0.0, 1.0);
+  float aerosol = clamp(lightData.materialParams.y, 0.0, 1.0);
+  float haze = clamp(aerosol * (0.65 + 0.70 * humidity), 0.0, 1.0);
+  zenithSrgb = mix(zenithSrgb, aerosolHazeSrgb, haze * 0.38);
+  horizonSrgb = mix(horizonSrgb, vec3(0.92, 0.95, 0.98), haze * 0.30);
 
   float zenithAmount = pow(clamp(direction.y, 0.0, 1.0), 0.80);
   vec3 displaySrgb = mix(horizonSrgb, zenithSrgb, zenithAmount);
-  vec3 displayLinear = vec3(
-    srgbToLinearChannel(displaySrgb.r),
-    srgbToLinearChannel(displaySrgb.g),
-    srgbToLinearChannel(displaySrgb.b));
+  vec3 displayLinear = srgbToLinearColor(displaySrgb);
   vec3 gradientRadiance = vec3(
     inverseAcesFittedChannel(displayLinear.r),
     inverseAcesFittedChannel(displayLinear.g),
     inverseAcesFittedChannel(displayLinear.b));
-
-  // Keep the physically generated lower hemisphere, blending smoothly through
-  // the horizon so looking below the skyline does not reveal a hard color seam.
   float skyBlend = smoothstep(-0.035, 0.0, direction.y);
   return mix(atmosphereRadiance, gradientRadiance, skyBlend);
 }
