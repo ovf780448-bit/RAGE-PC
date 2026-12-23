@@ -1577,10 +1577,24 @@ bool VulkanContext::updateSkyUniform(const render::SkySettings& skySettings,
   const auto found = drawUniformResources_.find(std::numeric_limits<std::uint64_t>::max());
   if (found == drawUniformResources_.end() || frameIndex >= kFramesInFlight) return false;
   const auto sky = render::sanitizeSkySettings(skySettings);
+  auto localClock = render::readLocalClock();
+  if (!sky.useLocalTime) {
+    const float manualHours = std::clamp(sky.timeOfDayHours, 0.0F, 23.999F);
+    localClock.hour = static_cast<int>(manualHours);
+    const float minuteRemainder = (manualHours - static_cast<float>(localClock.hour)) * 60.0F;
+    localClock.minute = static_cast<int>(minuteRemainder);
+    localClock.second = static_cast<int>((minuteRemainder -
+      static_cast<float>(localClock.minute)) * 60.0F);
+    localClock.hourOfDay = manualHours;
+    localClock.minuteOfDay = localClock.hour * 60 + localClock.minute;
+  }
+  const auto solar = render::calculateSolarPosition(
+    localClock, sky.latitudeDegrees, sky.longitudeDegrees);
+
   DrawUniformData data;
   data.baseColor = glm::vec4(sky.currentZenithColorSrgb(), 1.0F);
   data.materialParams = {sky.relativeHumidity, sky.aerosolPollution,
-                         sky.altitudeMeters, sky.timeOfDayHours};
+                         sky.altitudeMeters, solar.solarTimeHours};
   data.emissiveData = glm::vec4(sky.horizonColorSrgb, 1.0F);
   data.lightDirectionIntensity = glm::vec4(skyLight.direction, skyLight.intensity);
   data.lightColor = glm::vec4(skyLight.color, skyLight.castShadows ? 1.0F : 0.0F);
@@ -1592,7 +1606,12 @@ bool VulkanContext::updateSkyUniform(const render::SkySettings& skySettings,
   data.shadowSettings = glm::vec4(palette[3], 1.0F);
   data.surfaceParams = glm::vec4(palette[4], 1.0F);
   data.shadowFilterSettings = glm::vec4(palette[5], 1.0F);
-  data.shadowQualitySettings = {sky.useTimePalette ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F};
+  data.shadowQualitySettings = {
+    sky.useTimePalette ? 1.0F : 0.0F,
+    solar.solarElevationRadians,
+    solar.solarDeclinationRadians,
+    solar.solarAzimuthRadians
+  };
 
   void* mapped = nullptr;
   if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,
