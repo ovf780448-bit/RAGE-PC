@@ -450,6 +450,12 @@ bool VulkanContext::selectPhysicalDevice() {
 
   for (const auto candidate : devices) {
     if (!supportsSwapchain(candidate)) continue;
+    VkPhysicalDeviceFeatures candidateFeatures{};
+    VkPhysicalDeviceProperties candidateProperties{};
+    vkGetPhysicalDeviceFeatures(candidate, &candidateFeatures);
+    vkGetPhysicalDeviceProperties(candidate, &candidateProperties);
+    if (candidateFeatures.imageCubeArray != VK_TRUE ||
+        candidateProperties.limits.maxImageArrayLayers < kPointShadowLayerCount) continue;
     const auto support = querySwapchainSupport(candidate, surface_);
     if (support.formats.empty() || support.presentModes.empty()) continue;
 
@@ -508,6 +514,7 @@ bool VulkanContext::createLogicalDevice() {
   }
 
   VkPhysicalDeviceFeatures features{};
+  features.imageCubeArray = VK_TRUE;
   VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
   info.queueCreateInfoCount = static_cast<std::uint32_t>(queues.size());
   info.pQueueCreateInfos = queues.data();
