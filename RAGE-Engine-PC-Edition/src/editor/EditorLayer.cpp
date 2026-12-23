@@ -668,6 +668,9 @@ bool EditorLayer::createNewProject(Scene& scene) {
     const std::uint64_t startupCubeId = cube.id;
     auto& light = scene.createEntity("Directional Light", EntityKind::DirectionalLight);
     light.directionalLight->direction = {-0.4F, -1.0F, -0.3F};
+    auto& pointLight = scene.createEntity("Point Light", EntityKind::Empty);
+    pointLight.transform.position = {2.5F, 3.0F, 2.5F};
+    pointLight.pointLight.emplace();
     const auto sceneFile = root / "Assets/Scenes/Main.ragescene";
     std::string sceneError;
     if (!scene.save(sceneFile, &sceneError)) {
@@ -737,6 +740,9 @@ bool EditorLayer::openProject(Scene& scene, const std::filesystem::path& manifes
       cube.meshRenderer->geometry = createPrimitiveGeometry(PrimitiveType::Cube);
       cube.meshRenderer->assetPath = "builtin://Cube";
       scene.createEntity("Directional Light", EntityKind::DirectionalLight);
+      auto& pointLight = scene.createEntity("Point Light", EntityKind::Empty);
+      pointLight.transform.position = {2.5F, 3.0F, 2.5F};
+      pointLight.pointLight.emplace();
       std::string sceneError;
       if (!scene.save(sceneFile, &sceneError)) {
         projectManagerStatus_ = "Startup scene is missing and could not be created: " + sceneError;
@@ -1681,6 +1687,11 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       entity->directionalLight.emplace();
       recordCommand(scene, before, "Add Directional Light component");
     }
+    if (!entity->pointLight && ImGui::MenuItem("Point Light")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->pointLight.emplace();
+      recordCommand(scene, before, "Add Point Light component");
+    }
     if (!entity->rigidBody && ImGui::MenuItem("Rigid Body")) {
       const SceneSnapshot before = scene.snapshot();
       entity->rigidBody.emplace();
@@ -1888,6 +1899,60 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         const SceneSnapshot before = scene.snapshot();
         entity->directionalLight.reset();
         recordCommand(scene, before, "Remove Directional Light component");
+      }
+    }
+  }
+
+  if (entity->pointLight) {
+    if (ImGui::CollapsingHeader("Point Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Point Light Color",
+          glm::value_ptr(entity->pointLight->color));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Luminous Intensity",
+          &entity->pointLight->intensity, 0.5F, 0.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Light Range",
+          &entity->pointLight->range, 0.1F, 0.05F, 5000.0F, "%.2f m");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Cast Point Shadows",
+          &entity->pointLight->castShadows);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Shadow Bias",
+          &entity->pointLight->shadowBias, 0.001F, 0.0F, 0.5F, "%.4f");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Shadow Filter Radius",
+          &entity->pointLight->shadowRadiusTexels, 0.0F, 8.0F, "%.2f texels");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        int samples = static_cast<int>(entity->pointLight->shadowSamples);
+        const SceneSnapshot beforeSamples = scene.snapshot();
+        const bool changed = ImGui::SliderInt("Shadow Samples", &samples, 4, 32);
+        if (changed) entity->pointLight->shadowSamples = static_cast<std::uint32_t>(samples);
+        trackLastItem(beforeSamples, changed);
+      }
+      if (ImGui::SmallButton("Remove Point Light")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->pointLight.reset();
+        recordCommand(scene, before, "Remove Point Light component");
       }
     }
   }
