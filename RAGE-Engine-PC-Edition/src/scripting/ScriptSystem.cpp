@@ -1,5 +1,6 @@
 #include "scripting/ScriptSystem.hpp"
 #include "scene/Scene.hpp"
+#include "render/SkySettings.hpp"
 
 extern "C" {
 #include <lua.h>
@@ -20,6 +21,15 @@ struct ScriptSystem::LuaContext {
   float deltaSeconds{0.0F};
   std::size_t allocatedBytes{0};
   std::size_t memoryLimitBytes{16U * 1024U * 1024U};
+  struct LocalSkySchedule {
+    int minuteOfDay{0};
+    glm::vec3 colorSrgb{0.0F};
+    float transitionSeconds{0.0F};
+    int lastTriggeredDateKey{-1};
+    int lastObservedDateKey{0};
+    int lastObservedMinute{0};
+  };
+  std::vector<LocalSkySchedule> localSkySchedules;
 };
 
 ScriptSystem::Entry::Entry() = default;
@@ -254,6 +264,114 @@ int luaMathClamp(lua_State* state) {
   return 1;
 }
 
+int luaSkySetZenithColor(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  std::size_t length = 0;
+  const char* hex = luaL_checklstring(state, 1, &length);
+  glm::vec3 color{0.0F};
+  if (!render::parseSrgbHexColor(std::string_view(hex, length), color))
+    return luaL_error(state, "rage.sky.set_zenith_color expects #RRGGBB.");
+  const float duration = lua_gettop(state) >= 2
+    ? static_cast<float>(luaL_checknumber(state, 2)) : 0.0F;
+  context->scene->skySettings().setZenithColor(color, duration);
+  return 0;
+}
+
+int luaSkySetHorizonColor(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  std::size_t length = 0;
+  const char* hex = luaL_checklstring(state, 1, &length);
+  glm::vec3 color{0.0F};
+  if (!render::parseSrgbHexColor(std::string_view(hex, length), color))
+    return luaL_error(state, "rage.sky.set_horizon_color expects #RRGGBB.");
+  context->scene->skySettings().setHorizonColor(color);
+  return 0;
+}
+
+int luaSkySetConditions(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  auto& sky = context->scene->skySettings();
+  sky.altitudeMeters = static_cast<float>(luaL_checknumber(state, 1));
+  sky.relativeHumidity = static_cast<float>(luaL_checknumber(state, 2));
+  sky.aerosolPollution = static_cast<float>(luaL_checknumber(state, 3));
+  sky = render::sanitizeSkySettings(sky);
+  return 0;
+}
+
+int luaSkyUseTimePalette(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  context->scene->skySettings().useTimePalette = lua_toboolean(state, 1) != 0;
+  return 0;
+}
+
+int luaSkyUseLocalTime(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  auto& sky = context->scene->skySettings();
+  sky.useLocalTime = lua_toboolean(state, 1) != 0;
+  if (sky.useLocalTime) sky.timeOfDayHours = render::readLocalClock().hourOfDay;
+  return 0;
+}
+
+int luaSkySetTime(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  const int hour = static_cast<int>(luaL_checkinteger(state, 1));
+  const int minute = static_cast<int>(luaL_checkinteger(state, 2));
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59)
+    return luaL_error(state, "rage.sky.set_time expects hour 0-23 and minute 0-59.");
+  auto& sky = context->scene->skySettings();
+  sky.useLocalTime = false;
+  sky.timeOfDayHours = static_cast<float>(hour) + static_cast<float>(minute) / 60.0F;
+  return 0;
+}
+
+int luaSkyScheduleLocal(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  std::size_t timeLength = 0;
+  const char* timeText = luaL_checklstring(state, 1, &timeLength);
+  int minuteOfDay = 0;
+  if (!render::parseLocalTimeOfDay(std::string_view(timeText, timeLength), minuteOfDay))
+    return luaL_error(state, "rage.sky.schedule_local expects local HH:MM.");
+  std::size_t colorLength = 0;
+  const char* colorText = luaL_checklstring(state, 2, &colorLength);
+  glm::vec3 color{0.0F};
+  if (!render::parseSrgbHexColor(std::string_view(colorText, colorLength), color))
+    return luaL_error(state, "rage.sky.schedule_local expects #RRGGBB.");
+  const float duration = lua_gettop(state) >= 3
+    ? static_cast<float>(luaL_checknumber(state, 3)) : 0.0F;
+  const auto now = render::readLocalClock();
+  ScriptSystem::LuaContext::LocalSkySchedule schedule;
+  schedule.minuteOfDay = minuteOfDay;
+  schedule.colorSrgb = color;
+  schedule.transitionSeconds = std::isfinite(duration)
+    ? std::clamp(duration, 0.0F, 86400.0F) : 0.0F;
+  schedule.lastObservedDateKey = now.dateKey;
+  schedule.lastObservedMinute = now.minuteOfDay;
+  context->localSkySchedules.push_back(schedule);
+  return 0;
+}
+
+void tickLocalSkySchedules(ScriptSystem::LuaContext& context,
+                           const render::LocalClockReading& now, Scene& scene) {
+  for (auto& schedule : context.localSkySchedules) {
+    const bool due = render::localTimeCrossed(
+      schedule.lastObservedDateKey, schedule.lastObservedMinute,
+      now.dateKey, now.minuteOfDay, schedule.minuteOfDay);
+    if (due && schedule.lastTriggeredDateKey != now.dateKey) {
+      scene.skySettings().setZenithColor(schedule.colorSrgb, schedule.transitionSeconds);
+      schedule.lastTriggeredDateKey = now.dateKey;
+    }
+    schedule.lastObservedDateKey = now.dateKey;
+    schedule.lastObservedMinute = now.minuteOfDay;
+  }
+}
+
 int luaEntityGetName(lua_State* state) {
   auto* context = contextFor(state);
   if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
@@ -338,6 +456,23 @@ void registerRageApi(lua_State* state, ScriptSystem::LuaContext* context) {
   lua_pushcfunction(state, luaMathClamp);
   lua_setfield(state, -2, "clamp");
   lua_setfield(state, -2, "math");
+
+  lua_newtable(state);
+  lua_pushcfunction(state, luaSkySetZenithColor);
+  lua_setfield(state, -2, "set_zenith_color");
+  lua_pushcfunction(state, luaSkySetHorizonColor);
+  lua_setfield(state, -2, "set_horizon_color");
+  lua_pushcfunction(state, luaSkySetConditions);
+  lua_setfield(state, -2, "set_conditions");
+  lua_pushcfunction(state, luaSkyUseTimePalette);
+  lua_setfield(state, -2, "use_time_palette");
+  lua_pushcfunction(state, luaSkyUseLocalTime);
+  lua_setfield(state, -2, "use_local_time");
+  lua_pushcfunction(state, luaSkySetTime);
+  lua_setfield(state, -2, "set_time");
+  lua_pushcfunction(state, luaSkyScheduleLocal);
+  lua_setfield(state, -2, "schedule_local");
+  lua_setfield(state, -2, "sky");
 
   lua_setglobal(state, "rage");
 }
@@ -587,6 +722,11 @@ void ScriptSystem::update(float deltaSeconds) {
 
 void ScriptSystem::update(float deltaSeconds, Scene& scene) {
   const float safeDelta = std::clamp(deltaSeconds, 0.0F, 0.25F);
+  const auto localNow = render::readLocalClock();
+  auto& sky = scene.skySettings();
+  if (sky.useLocalTime) sky.timeOfDayHours = localNow.hourOfDay;
+  sky.advanceTransition(safeDelta);
+  sky = render::sanitizeSkySettings(sky);
   for (auto& [entityId, entry] : scripts_) {
     if (!entry.status.enabled) continue;
     if (entry.native) {
@@ -599,6 +739,7 @@ void ScriptSystem::update(float deltaSeconds, Scene& scene) {
       }
     } else if (entry.lua) {
       if (!scene.findEntity(entityId)) continue;
+      if (entry.context) tickLocalSkySchedules(*entry.context, localNow, scene);
       executeLuaCallback(entry, "on_update", safeDelta, &scene);
     }
   }
