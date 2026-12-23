@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -51,6 +52,18 @@ int main() {
       require(nearVector(pointShadowDirectionFromFaceUv(projection.face, projection.uv),
                          direction),
               "Face-to-direction conversion must preserve the normalized ray.");
+
+      // Vulkan cube lookup uses the face-local (s,t) axes from the standard
+      // cube mapping. The shadow camera must project a matching direction to
+      // the same normalized image UV with a positive-height Vulkan viewport.
+      const glm::mat4 view = glm::lookAt(glm::vec3(0.0F),
+        basis.direction, basis.up);
+      const glm::mat4 projectionMatrix = glm::perspective(
+        glm::radians(90.0F), 1.0F, 0.05F, 100.0F);
+      const glm::vec4 clip = projectionMatrix * view * glm::vec4(direction, 1.0F);
+      const glm::vec2 framebufferUv = glm::vec2(clip) / clip.w * 0.5F + 0.5F;
+      require(near(framebufferUv.x, uv.x) && near(framebufferUv.y, uv.y),
+              "Face view-projection must match the Vulkan samplerCubeArray face UV orientation.");
     }
   }
 
