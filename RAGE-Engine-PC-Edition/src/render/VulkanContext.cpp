@@ -4027,6 +4027,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
     shadowExtent_ = {requestedShadowResolution, requestedShadowResolution};
     if (!createShadowResources() || !createShadowRenderPass() ||
         !createShadowFramebuffer() || !createShadowPipeline() ||
+        !createPointShadowFramebuffers() || !createPointShadowPipeline() ||
         !refreshShadowDescriptors()) {
       std::cerr << "Failed to rebuild directional shadow resources at "
                 << requestedShadowResolution << "x" << requestedShadowResolution
@@ -4333,6 +4334,7 @@ void VulkanContext::cleanupHdrResources() {
 }
 
 void VulkanContext::cleanupShadowResources() {
+  cleanupPointShadowRenderTargets();
   for (auto& framebuffer : shadowFramebuffers_) {
     if (framebuffer != VK_NULL_HANDLE) vkDestroyFramebuffer(device_, framebuffer, nullptr);
     framebuffer = VK_NULL_HANDLE;
@@ -4473,6 +4475,7 @@ void VulkanContext::shutdown() {
     cleanupSwapchain();
     destroyMaterialTextures();
     destroyIblTextures();
+    cleanupPointShadowResources();
     cleanupShadowResources();
 
     if (vertexBuffer_ != VK_NULL_HANDLE) vkDestroyBuffer(device_, vertexBuffer_, nullptr);
