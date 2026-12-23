@@ -346,11 +346,26 @@ int luaSkyScheduleLocal(lua_State* state) {
   const float duration = lua_gettop(state) >= 3
     ? static_cast<float>(luaL_checknumber(state, 3)) : 0.0F;
   const auto now = render::readLocalClock();
+  const float safeDuration = std::isfinite(duration)
+    ? std::clamp(duration, 0.0F, 86400.0F) : 0.0F;
+  const auto existing = std::find_if(
+    context->localSkySchedules.begin(), context->localSkySchedules.end(),
+    [minuteOfDay](const auto& schedule) { return schedule.minuteOfDay == minuteOfDay; });
+  if (existing != context->localSkySchedules.end()) {
+    existing->colorSrgb = color;
+    existing->transitionSeconds = safeDuration;
+    existing->lastObservedDateKey = now.dateKey;
+    existing->lastObservedMinute = now.minuteOfDay;
+    return 0;
+  }
+  constexpr std::size_t kMaximumLocalSkySchedulesPerScript = 32U;
+  if (context->localSkySchedules.size() >= kMaximumLocalSkySchedulesPerScript) {
+    return luaL_error(state, "A Lua script may register at most 32 distinct local sky schedules.");
+  }
   ScriptSystem::LuaContext::LocalSkySchedule schedule;
   schedule.minuteOfDay = minuteOfDay;
   schedule.colorSrgb = color;
-  schedule.transitionSeconds = std::isfinite(duration)
-    ? std::clamp(duration, 0.0F, 86400.0F) : 0.0F;
+  schedule.transitionSeconds = safeDuration;
   schedule.lastObservedDateKey = now.dateKey;
   schedule.lastObservedMinute = now.minuteOfDay;
   context->localSkySchedules.push_back(schedule);
