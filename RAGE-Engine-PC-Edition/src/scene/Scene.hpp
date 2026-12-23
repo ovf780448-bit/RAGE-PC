@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include "render/SkySettings.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -151,6 +152,7 @@ struct RenderInstance {
 struct SceneSnapshot {
   std::vector<Entity> entities;
   std::uint64_t nextId{1};
+  render::SkySettings skySettings;
 };
 
 class Scene final {
@@ -160,6 +162,8 @@ public:
   Entity* findEntity(std::uint64_t id);
   const Entity* findEntity(std::uint64_t id) const;
   [[nodiscard]] const std::vector<Entity>& entities() const { return entities_; }
+  [[nodiscard]] render::SkySettings& skySettings() noexcept { return skySettings_; }
+  [[nodiscard]] const render::SkySettings& skySettings() const noexcept { return skySettings_; }
   [[nodiscard]] std::vector<RenderInstance> renderInstances() const;
 
   [[nodiscard]] glm::mat4 localMatrix(std::uint64_t id) const;
@@ -181,6 +185,7 @@ private:
     std::uint64_t id, std::vector<std::uint64_t>& visiting, unsigned int depth) const;
   std::vector<Entity> entities_;
   std::uint64_t nextId_{1};
+  render::SkySettings skySettings_{};
 };
 
 } // namespace rage
