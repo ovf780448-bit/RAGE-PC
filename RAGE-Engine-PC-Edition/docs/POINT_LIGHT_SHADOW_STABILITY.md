@@ -1,30 +1,36 @@
 # Point-light cubemap shadow stability
 
-## Scope of this slice
+## Current implementation
 
-This change establishes and tests the seam-safe math contract for point-light cubemap shadows. It does **not** claim that Point Lights are already rendered by the PC engine: the current Vulkan scene path still has only a Directional Light component and four directional CSM layers. The six-face GPU resources, per-face depth render pass, Point Light scene component, descriptor bindings and direct-light contribution remain a separate integration milestone.
+RAGE PC now has a real Point Light scene component and a Vulkan six-face shadow path. Each scene supports up to four local Point Lights. The renderer stores their depth faces in a cube-compatible array with four cube slots and six layers per light at 512×512 per face. The Inspector exposes color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample count. Scene format v10 persists those values and continues to load earlier scene versions.
 
-## Required rendering contract
+Each shadow face is rendered from the light position with a 90-degree projection. The point-shadow fragment shader stores light-centred radial depth (distance to the light divided by the configured range), so all faces share one depth scale. PBR and Toon consume point-light direct illumination with distance attenuation and the point-shadow visibility term.
 
-1. Render all six 90-degree faces from one light position using the matching forward/up bases in \`render/PointShadowCubemap.hpp\`.
-2. Keep the depth representation radial. The point-shadow fragment stage must write \`length(worldPosition - lightPosition) / farPlane\` to \`gl_FragDepth\`, clamped to [0, 1]. The perspective projection still clips geometry to the configured near/far range, but the stored comparison value must not be face-local projected Z.
-3. At shading time, use the normalized receiver-to-light direction as the cube lookup vector. Build a tangent/bitangent frame around that direction and apply Poisson offsets in direction space:
-   \`sampleDirection = normalize(direction + (tangent * offset.x + bitangent * offset.y) * tan(angularRadius))\`.
-4. Sample the cubemap at each perturbed direction and compare each radial depth sample before averaging the visibility results. The hardware cube lookup selects the adjacent face automatically; do not offset a single face's UV and clamp the result at [0, 1].
-5. Convert the filter radius from texels to an angular radius using the face resolution. This keeps the filter footprint continuous as samples cross edges and corners.
+## Seam-stability contract
 
-## Failure modes addressed by the contract
+1. Render all six faces from one light position using the matching forward/up bases in render/PointShadowCubemap.hpp.
+2. Keep the stored comparison value radial: length(worldPosition - lightPosition) / farPlane, clamped to [0, 1]. Do not compare face-local projected Z values.
+3. Build a pole-safe tangent/bitangent frame around the normalized light-to-receiver direction.
+4. Apply Poisson offsets in direction space, then sample the cube array. The cube sampler selects the adjacent face when a filter tap crosses an edge or corner; do not offset one face's UV and clamp to [0, 1].
+5. Compare each radial depth sample before averaging visibility. Convert filter radius from face texels to an angular footprint.
+6. Keep the cube-array image in GENERAL layout across all layers. The first-use barrier initializes every layer; the dedicated face render pass has explicit fragment-read/depth-write dependencies.
 
-- Face-local UV clamping would duplicate edge texels and produce a hard seam. Direction-space taps cross into the neighboring face instead.
-- Comparing perspective depth values from independently oriented 90-degree projections gives different depth scales near face transitions. Radial depth uses the same light-centred distance on all six faces.
-- A fixed world-up vector creates an unstable tangent basis near the cube's vertical directions. The helper switches reference axes before the cross product becomes degenerate.
-- Averaging filtered depth values before comparing them can erase small blockers. Each sample is compared first, then the binary visibility values are weighted and averaged.
-- Non-finite vectors and settings are normalized or clamped to deterministic safe values.
+## Failure modes addressed
+
+- Face-local UV clamping duplicates edge texels and creates a visible seam. Direction-space taps cross into the neighboring face instead.
+- Comparing perspective depth from independent 90-degree views creates different scales between faces. Radial depth uses one light-centred distance scale.
+- A fixed up axis makes a tangent basis unstable near a pole. The reference axis switches before the cross product becomes degenerate.
+- Averaging depth before comparing blockers can hide small occluders. Each sample is compared first, then the binary visibility values are weighted and averaged.
+- Descriptor and image-layout disagreement can trigger validation errors or undefined sampling. The full cube array uses one persistent GENERAL layout and explicit render-pass dependencies.
 
 ## Automated coverage
 
-\`rage_point_shadow_cubemap_tests\` checks all six face bases, face UV round-trips, shared-edge orientation, a PCF tap that crosses +X into -Z, stable direction offsets at face centres/edges/corners, radial-depth consistency and settings sanitization.
+rage_point_shadow_cubemap_tests checks all six face bases, face UV round-trips, shared-edge orientation, direction-space taps crossing +X into -Z, edge/corner/pole stability, radial-depth consistency and settings sanitization. Scene hierarchy tests also cover Point Light serialization, sanitized render extraction and world-space position propagation.
 
-## Remaining integration work
+## Current limits and validation
 
-The seam helpers become active only when the renderer adds a Point Light component and the six-face Vulkan shadow pass. That pass must allocate a cube-compatible depth image with six layers, render each face, synchronize depth writes before fragment sampling, bind a cube sampler, and release/rebuild all six-layer resources safely when quality or resolution changes. A real GPU validation scene should place blockers directly across each shared face edge and all eight corners, then inspect both hard shadows and PCF/PCSS transitions at multiple resolutions.
+- Four local Point Lights maximum, 512×512 per face in this first Vulkan tier.
+- Point-light filtering currently uses manual Poisson PCF; point-light PCSS and quality tiers are not yet implemented.
+- Spot Lights, shadow atlases and contact shadows remain planned.
+- Source and CMake wiring are present, but a fresh Windows x64 CI build/CTest run is required after this integration.
+- The implementation still needs visual validation on a physical Vulkan GPU. The validation scene should put casters across each of the twelve shared face edges and eight cube corners, then compare hard and filtered shadows at several ranges and resolutions. Do not mark the effect visually complete until those captures and Vulkan validation-layer checks pass.
