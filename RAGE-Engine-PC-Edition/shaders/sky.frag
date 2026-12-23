@@ -101,15 +101,16 @@ vec3 evaluateSkyGradient(vec3 direction, vec3 atmosphereRadiance) {
   const vec3 nightSrgb = vec3(0.018, 0.030, 0.064);
   const vec3 twilightSrgb = vec3(0.98, 0.56, 0.39);
   const vec3 aerosolHazeSrgb = vec3(0.67, 0.74, 0.80);
-  const float pi = 3.14159265359;
-
-  float hour = mod(lightData.materialParams.w, 24.0);
+  float solarHour = mod(lightData.materialParams.w, 24.0);
   vec3 zenithSrgb = lightData.skyPaletteMode.x > 0.5
-    ? timeOfDaySkySwatch(hour) : lightData.baseColor.rgb;
+    ? timeOfDaySkySwatch(solarHour) : lightData.baseColor.rgb;
   vec3 horizonSrgb = lightData.emissiveData.rgb;
-  float solarElevation = sin((hour - 6.0) * pi / 12.0);
-  float daylight = smoothstep(-0.12, 0.10, solarElevation);
-  float twilight = 1.0 - smoothstep(0.04, 0.32, abs(solarElevation));
+
+  // Supplied by NOAA's equation-of-time/declination/hour-angle calculation,
+  // so sunrise and sunset move with latitude, longitude and day of year.
+  float solarElevationSin = sin(lightData.skyPaletteMode.y);
+  float daylight = smoothstep(-0.035, 0.105, solarElevationSin);
+  float twilight = 1.0 - smoothstep(0.025, 0.28, abs(solarElevationSin));
   zenithSrgb = mix(nightSrgb, zenithSrgb, daylight);
   horizonSrgb = mix(nightSrgb, horizonSrgb, daylight);
   zenithSrgb = mix(zenithSrgb, twilightSrgb, twilight * 0.16);
