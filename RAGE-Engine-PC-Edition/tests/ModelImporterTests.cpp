@@ -254,6 +254,8 @@ int main() {
     portableScene.skySettings().zenithColorSrgb = rage::render::srgbHexColor(0x00BFFFU);
     portableScene.skySettings().relativeHumidity = 0.67F;
     portableScene.skySettings().aerosolPollution = 0.18F;
+    portableScene.skySettings().latitudeDegrees = -3.0F;
+    portableScene.skySettings().longitudeDegrees = -60.0F;
     requireWithError([&] { return portableScene.importModel(portableObj,&error); },
                      error, "Portable OBJ import failed");
     const fs::path portableScenePath = portableScenes / "Portable.ragescene";
@@ -265,11 +267,11 @@ int main() {
       std::ifstream input(portableScenePath);
       input >> portableJson;
     }
-    require(portableJson.value("version", 0) == 11,
-            "New scenes must use serialization version 11.");
+    require(portableJson.value("version", 0) == 12,
+            "New scenes must use serialization version 12.");
     require(portableJson.contains("skyAtmosphere") &&
             !portableJson["skyAtmosphere"].value("useTimePalette", true),
-            "Scene version 11 must persist sky atmosphere settings.");
+            "Scene version 12 must persist sky atmosphere settings.");
     bool sawPortableModelReference = false;
     bool sawPortableTextureReference = false;
     for (auto& entity : portableJson["entities"]) {
@@ -320,8 +322,10 @@ int main() {
     require(!movedScene.skySettings().useTimePalette &&
             glm::length(movedScene.skySettings().zenithColorSrgb -
               rage::render::srgbHexColor(0x00BFFFU)) < 1.0e-4F &&
-            std::abs(movedScene.skySettings().relativeHumidity - 0.67F) < 1.0e-4F,
-            "Moved scene must preserve zenith color and atmospheric conditions.");
+            std::abs(movedScene.skySettings().relativeHumidity - 0.67F) < 1.0e-4F &&
+            std::abs(movedScene.skySettings().latitudeDegrees + 3.0F) < 1.0e-4F &&
+            std::abs(movedScene.skySettings().longitudeDegrees + 60.0F) < 1.0e-4F,
+            "Moved scene must preserve zenith color, location and atmospheric conditions.");
     bool foundMovedModel = false;
     bool foundMovedTexture = false;
     for (const auto& entity : movedScene.entities()) {
