@@ -98,7 +98,7 @@ private:
                                  const render::ScreenSpaceSettings& settings);
  void cleanupScreenSpaceResources();bool createShadowResources();bool createShadowRenderPass();bool createShadowFramebuffer();bool createShadowPipeline();
  bool refreshShadowDescriptors();
- bool createPointShadowResources();bool createPointShadowFramebuffers();bool createPointShadowPipeline();
+ bool createPointShadowResources();bool createPointShadowRenderPass();bool createPointShadowFramebuffers();bool createPointShadowPipeline();
  void cleanupPointShadowRenderTargets();void cleanupPointShadowResources();
  bool createCommandPool();bool createCommandBuffers();bool createSyncObjects();bool createImGuiDescriptorPool();
  bool initializeImGuiRenderer();void shutdownImGuiRenderer();bool initializeEditorUi(GLFWwindow*);void shutdownEditorUi();
@@ -155,6 +155,7 @@ private:
  VkPipelineLayout shadowPipelineLayout_{VK_NULL_HANDLE};VkPipeline shadowPipeline_{VK_NULL_HANDLE};
  VkImage pointShadowImage_{VK_NULL_HANDLE};VkDeviceMemory pointShadowImageMemory_{VK_NULL_HANDLE};
  VkImageView pointShadowImageView_{VK_NULL_HANDLE};VkSampler pointShadowSampler_{VK_NULL_HANDLE};
+ VkRenderPass pointShadowRenderPass_{VK_NULL_HANDLE};bool pointShadowImageInitialized_{false};
  std::array<VkImageView,kPointShadowLayerCount> pointShadowFaceViews_{};
  std::array<VkFramebuffer,kPointShadowLayerCount> pointShadowFramebuffers_{};
  VkPipelineLayout pointShadowPipelineLayout_{VK_NULL_HANDLE};VkPipeline pointShadowPipeline_{VK_NULL_HANDLE};
