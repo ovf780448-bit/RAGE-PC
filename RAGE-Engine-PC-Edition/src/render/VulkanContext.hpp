@@ -99,7 +99,7 @@ private:
  void cleanupScreenSpaceResources();bool createShadowResources();bool createShadowRenderPass();bool createShadowFramebuffer();bool createShadowPipeline();
  bool refreshShadowDescriptors();
  bool createPointShadowResources();bool createPointShadowFramebuffers();bool createPointShadowPipeline();
- void cleanupPointShadowResources();
+ void cleanupPointShadowRenderTargets();void cleanupPointShadowResources();
  bool createCommandPool();bool createCommandBuffers();bool createSyncObjects();bool createImGuiDescriptorPool();
  bool initializeImGuiRenderer();void shutdownImGuiRenderer();bool initializeEditorUi(GLFWwindow*);void shutdownEditorUi();
  bool recordCommandBuffer(VkCommandBuffer,std::uint32_t,float viewportAspect,const glm::vec4& viewportRect,std::span<const RenderInstance>,float exposureEv,
