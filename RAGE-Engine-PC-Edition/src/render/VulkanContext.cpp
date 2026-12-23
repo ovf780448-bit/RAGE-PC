@@ -944,7 +944,7 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
     VkDescriptorImageInfo pointShadowInfo{};
     pointShadowInfo.sampler = pointShadowSampler_;
     pointShadowInfo.imageView = pointShadowImageView_;
-    pointShadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    pointShadowInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
 
     const std::array<VkDescriptorImageInfo,9> fallbackInfos{{
       {defaultWhiteTexture_.sampler, defaultWhiteTexture_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
