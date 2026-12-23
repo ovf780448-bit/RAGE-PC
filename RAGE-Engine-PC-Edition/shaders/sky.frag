@@ -153,7 +153,7 @@ vec3 integrateVolumetricCloud(vec3 origin, vec3 rayDirection,
 
   float startDistance = 0.0;
   float endDistance = 0.0;
-  if (!cloudLayerInterval(origin, rayDirection, startDistance, endDistance)) return skyRadiance;
+  if (!cloudLayerInterval(origin, rayDirection, startDistance, endDistance)) return backgroundRadiance;
 
   int viewSteps = clamp(int(sky.cloudLighting.x + 0.5), 12, 56);
   int lightSteps = clamp(int(sky.cloudLighting.y + 0.5), 1, 6);
