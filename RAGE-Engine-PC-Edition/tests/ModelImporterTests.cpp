@@ -249,6 +249,10 @@ int main() {
       texture << "texture";
     }
     rage::Scene portableScene;
+    portableScene.skySettings().useTimePalette = false;
+    portableScene.skySettings().zenithColorSrgb = rage::render::srgbHexColor(0x00BFFFU);
+    portableScene.skySettings().relativeHumidity = 0.67F;
+    portableScene.skySettings().aerosolPollution = 0.18F;
     requireWithError([&] { return portableScene.importModel(portableObj,&error); },
                      error, "Portable OBJ import failed");
     const fs::path portableScenePath = portableScenes / "Portable.ragescene";
@@ -260,8 +264,11 @@ int main() {
       std::ifstream input(portableScenePath);
       input >> portableJson;
     }
-    require(portableJson.value("version", 0) == 10,
-            "New scenes must use serialization version 10.");
+    require(portableJson.value("version", 0) == 11,
+            "New scenes must use serialization version 11.");
+    require(portableJson.contains("skyAtmosphere") &&
+            !portableJson["skyAtmosphere"].value("useTimePalette", true),
+            "Scene version 11 must persist sky atmosphere settings.");
     bool sawPortableModelReference = false;
     bool sawPortableTextureReference = false;
     for (auto& entity : portableJson["entities"]) {
@@ -276,9 +283,9 @@ int main() {
       }
     }
     require(sawPortableModelReference,
-            "Scene version 10 must store model references relative to the scene.");
+            "Scene version 11 must store model references relative to the scene.");
     require(sawPortableTextureReference,
-            "Scene version 10 must store material texture references relative to the scene.");
+            "Scene version 11 must store material texture references relative to the scene.");
 
     // Older version 8 scenes keep their absolute path interpretation.
     auto legacyJson = portableJson;
@@ -306,9 +313,14 @@ int main() {
     rage::Scene movedScene;
     const fs::path movedScenePath = movedProject / "Scenes" / "Portable.ragescene";
     requireWithError([&] { return movedScene.load(movedScenePath,&error); },
-                     error, "Loading moved version 10 project failed");
+                     error, "Loading moved version 11 project failed");
     require(meshCount(movedScene) == 1U,
-            "Moved version 10 project must reload imported geometry.");
+            "Moved version 11 project must reload imported geometry.");
+    require(!movedScene.skySettings().useTimePalette &&
+            glm::length(movedScene.skySettings().zenithColorSrgb -
+              rage::render::srgbHexColor(0x00BFFFU)) < 1.0e-4F &&
+            std::abs(movedScene.skySettings().relativeHumidity - 0.67F) < 1.0e-4F,
+            "Moved scene must preserve zenith color and atmospheric conditions.");
     bool foundMovedModel = false;
     bool foundMovedTexture = false;
     for (const auto& entity : movedScene.entities()) {
