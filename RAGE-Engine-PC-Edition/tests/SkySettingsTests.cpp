@@ -69,9 +69,9 @@ int main() {
             "Solar elevation must reflect latitude and seasonal declination.");
 
     const SolarPosition eastLongitude = calculateSolarPosition(equinoxClock, 0.0F, 15.0F);
-    require(eastLongitude.solarTimeHours > 0.0F &&
-            std::abs(eastLongitude.solarTimeHours - northernWinter.solarTimeHours) < 1.0e-4F,
-            "Solar time calculation should be deterministic for identical clock inputs.");
+    require(std::abs((eastLongitude.solarTimeHours -
+              northernWinter.solarTimeHours) - 1.0F) < 1.0e-3F,
+            "A 15-degree eastward longitude shift should advance true solar time by one hour.");
 
     sky.altitudeMeters = 1.0e9F;
     sky.relativeHumidity = -2.0F;
