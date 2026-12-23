@@ -1602,6 +1602,24 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       if (!sky.useLocalTime) {
         ImGui::SliderFloat("Time of day", &sky.timeOfDayHours, 0.0F, 23.99F, "%.2f h");
       }
+      auto previewClock = localTime;
+      if (!sky.useLocalTime) {
+        previewClock.hourOfDay = std::clamp(sky.timeOfDayHours, 0.0F, 23.999F);
+        previewClock.hour = static_cast<int>(previewClock.hourOfDay);
+        const float previewMinutes =
+          (previewClock.hourOfDay - static_cast<float>(previewClock.hour)) * 60.0F;
+        previewClock.minute = static_cast<int>(previewMinutes);
+        previewClock.second = static_cast<int>(
+          (previewMinutes - static_cast<float>(previewClock.minute)) * 60.0F);
+        previewClock.minuteOfDay = previewClock.hour * 60 + previewClock.minute;
+      }
+      const auto solarPreview = render::calculateSolarPosition(
+        previewClock, sky.latitudeDegrees, sky.longitudeDegrees);
+      ImGui::Text("Solar elevation: %.1f deg | true solar time: %02d:%02d",
+        solarPreview.solarElevationRadians * 57.2957795F,
+        static_cast<int>(solarPreview.solarTimeHours),
+        static_cast<int>((solarPreview.solarTimeHours -
+          std::floor(solarPreview.solarTimeHours)) * 60.0F));
       if (!sky.useTimePalette) {
         ImGui::ColorEdit3("Zenith color", &sky.zenithColorSrgb.x);
       }
@@ -1624,13 +1642,6 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       ImGui::SliderFloat("Latitude", &sky.latitudeDegrees, -90.0F, 90.0F, "%.3f deg");
       ImGui::SliderFloat("Longitude", &sky.longitudeDegrees, -180.0F, 180.0F, "%.3f deg");
       ImGui::TextDisabled("North/east positive. System UTC offset and daylight saving are detected automatically.");
-      const auto solarPreview = render::calculateSolarPosition(
-        localTime, sky.latitudeDegrees, sky.longitudeDegrees);
-      ImGui::Text("Solar elevation: %.1f deg | solar time: %02d:%02d",
-        solarPreview.solarElevationRadians * 57.2957795F,
-        static_cast<int>(solarPreview.solarTimeHours),
-        static_cast<int>((solarPreview.solarTimeHours -
-          std::floor(solarPreview.solarTimeHours)) * 60.0F));
       ImGui::Separator();
       ImGui::TextDisabled("ATMOSPHERIC CONDITIONS");
       ImGui::SliderFloat("Altitude", &sky.altitudeMeters, 0.0F, 30000.0F, "%.0f m");
