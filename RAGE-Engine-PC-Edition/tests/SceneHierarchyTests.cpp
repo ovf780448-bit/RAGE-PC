@@ -118,7 +118,7 @@ int main() {
             "Malformed OBJ without a position index must return a diagnostic error.");
     std::filesystem::remove(invalidObjPath);
 
-    // Verify version-6 scene serialization keeps hierarchy, layered materials and rigid-body data.
+    // Verify current scene serialization keeps hierarchy, Point Lights, layered materials and rigid-body data.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
     const std::uint64_t secondParentId = secondParent.id;
     secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
@@ -143,12 +143,16 @@ int main() {
     pointLightEntity.pointLight->shadowRadiusTexels = 2.25F;
     pointLightEntity.pointLight->shadowSamples = 24U;
     const std::uint64_t pointLightId = pointLightEntity.id;
-    materialChild.rigidBody.emplace();
-    materialChild.rigidBody->mass = 2.5F;
-    materialChild.rigidBody->radius = 0.75F;
-    materialChild.rigidBody->restitution = 0.4F;
-    materialChild.rigidBody->velocity = {1.0F, 2.0F, 3.0F};
-    materialChild.rigidBody->dynamic = false;
+    // Creating the Point Light may reallocate the entity vector. Reacquire the
+    // mesh entity by stable ID instead of using its invalidated earlier reference.
+    auto* serializedMaterialChild = scene.findEntity(materialChildId);
+    require(serializedMaterialChild != nullptr, "Material Child must remain in the scene.");
+    serializedMaterialChild->rigidBody.emplace();
+    serializedMaterialChild->rigidBody->mass = 2.5F;
+    serializedMaterialChild->rigidBody->radius = 0.75F;
+    serializedMaterialChild->rigidBody->restitution = 0.4F;
+    serializedMaterialChild->rigidBody->velocity = {1.0F, 2.0F, 3.0F};
+    serializedMaterialChild->rigidBody->dynamic = false;
     require(scene.setParent(materialChildId, secondParentId, true),
             "Serialization test parent assignment should succeed.");
 
