@@ -1504,7 +1504,7 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
   ImGui::SetNextWindowPos({x, 44.0F}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowSize({width, height}, ImGuiCond_FirstUseEver);
   ImGui::Begin("Inspector", nullptr, Panel);
-  const auto renderGlobalSettings = [this]() {
+  const auto renderGlobalSettings = [this, &scene]() {
     if (ImGui::CollapsingHeader("Render Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::TextDisabled("HDR DISPLAY EXPOSURE");
       ImGui::SliderFloat("Exposure (EV)", &exposureEv_, -5.0F, 5.0F, "%.2f EV");
@@ -1589,6 +1589,43 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       ImGui::EndDisabled();
       ImGui::TextWrapped("SSR uses a min-max depth hierarchy and falls back to environment IBL for off-screen hits. SSGI estimates one diffuse screen-space bounce and temporally reprojects compatible history using previous depth and world normals. Both run on raster-only GPUs without hardware ray tracing.");
       if (ImGui::Button("Reset Screen-Space Settings")) screenSpaceSettings_ = render::ScreenSpaceSettings{};
+    }
+
+    if (ImGui::CollapsingHeader("Sky & Atmosphere", ImGuiTreeNodeFlags_DefaultOpen)) {
+      auto& sky = scene.skySettings();
+      ImGui::TextDisabled("ZENITH COLOR, DAILY CYCLE AND ATMOSPHERIC HAZE");
+      ImGui::Checkbox("Use daily sky palette", &sky.useTimePalette);
+      ImGui::Checkbox("Follow system local time", &sky.useLocalTime);
+      const auto localTime = render::readLocalClock();
+      ImGui::TextDisabled("System local time: %02d:%02d:%02d",
+                          localTime.hour, localTime.minute, localTime.second);
+      if (!sky.useLocalTime) {
+        ImGui::SliderFloat("Time of day", &sky.timeOfDayHours, 0.0F, 23.99F, "%.2f h");
+      }
+      if (!sky.useTimePalette) {
+        ImGui::ColorEdit3("Zenith color", &sky.zenithColorSrgb.x);
+      }
+      ImGui::ColorEdit3("Horizon edge color", &sky.horizonColorSrgb.x);
+      ImGui::Separator();
+      ImGui::TextDisabled("ZENITH PALETTE | sRGB");
+      const auto applyPreset = [&sky](const char* label, glm::vec3 color) {
+        if (ImGui::Button(label, {-1.0F, 0.0F})) sky.setZenithColor(color, 0.25F);
+      };
+      applyPreset("#8DA4BC | Cool blue-gray", render::srgbHexColor(0x8DA4BCU));
+      applyPreset("#87CEEB | Sky Blue", render::srgbHexColor(0x87CEEBU));
+      applyPreset("#89CFF0 | Celeste", render::srgbHexColor(0x89CFF0U));
+      applyPreset("#93B4D7 | Morning blue", render::srgbHexColor(0x93B4D7U));
+      applyPreset("#4179AF | Deep blue", render::srgbHexColor(0x4179AFU));
+      applyPreset("#AEC6D2 | Pale blue-gray", render::srgbHexColor(0xAEC6D2U));
+      applyPreset("#00BFFF | Deep Sky Blue", render::srgbHexColor(0x00BFFFU));
+      applyPreset("#B2FFFF | Pure celestial", render::srgbHexColor(0xB2FFFFU));
+      ImGui::Separator();
+      ImGui::TextDisabled("ATMOSPHERIC CONDITIONS");
+      ImGui::SliderFloat("Altitude", &sky.altitudeMeters, 0.0F, 30000.0F, "%.0f m");
+      ImGui::SliderFloat("Relative humidity", &sky.relativeHumidity, 0.0F, 1.0F, "%.2f");
+      ImGui::SliderFloat("Aerosol / pollution load", &sky.aerosolPollution, 0.0F, 1.0F, "%.2f");
+      sky = render::sanitizeSkySettings(sky);
+      ImGui::TextWrapped("Palette colors are sRGB and converted for HDR/ACES. Altitude reduces atmospheric density; humidity modifies aerosol haze rather than acting as a direct Rayleigh scatterer. Save the scene to persist these settings.");
     }
   };
 
