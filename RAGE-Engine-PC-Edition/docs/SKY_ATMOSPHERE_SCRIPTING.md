@@ -2,7 +2,7 @@
 
 The upper sky uses display-referred sRGB swatches converted to linear HDR and compensated for the ACES tone-map. The horizon edge defaults to `#DFECF7`. The daily zenith palette is:
 
-| Local time | Zenith |
+| Approximate true solar time | Zenith |
 |---|---|
 | 05:30 | `#4179AF` |
 | 07:30 | `#93B4D7` |
@@ -11,7 +11,7 @@ The upper sky uses display-referred sRGB swatches converted to linear HDR and co
 | 15:00 | `#AEC6D2` |
 | 18:30 | `#8DA4BC` |
 
-Swatches are interpolated in linear-light space. Dawn/dusk warmth, a dark night sky, altitude-dependent thinning and humidity-modulated aerosol haze are layered on top. This is an art-directable real-time atmospheric approximation, not a spectral radiative-transfer solver.
+Swatches are interpolated in linear-light space and the palette is evaluated in true solar time, not civil clock time. The solar-time conversion uses the equation of time, solar declination, hour angle, east-positive longitude and the operating system's current UTC offset. A NOAA-style approximation moves sunrise, sunset, dawn and twilight through the seasons based on project latitude and longitude. Dawn/dusk warmth, a dark night sky, altitude-dependent thinning and humidity-modulated aerosol haze are layered on top. This is a real-time approximation, not a full astronomical ephemeris or spectral radiative-transfer solver.
 
 ## Lua API
 
@@ -23,6 +23,7 @@ function on_create()
     rage.sky.set_zenith_color("#87CEEB", 3.0)
     rage.sky.set_horizon_color("#DFECF7")
     rage.sky.set_conditions(120.0, 0.68, 0.12) -- metres, humidity 0..1, aerosol load 0..1
+    rage.sky.set_location(-3.0, -60.0) -- latitude, longitude; north/east positive
     rage.sky.schedule_local("18:15", "#4179AF", 12.0)
 end
 ```
@@ -31,12 +32,13 @@ Available calls:
 - `rage.sky.set_zenith_color("#RRGGBB", transitionSeconds)`
 - `rage.sky.set_horizon_color("#RRGGBB")`
 - `rage.sky.set_conditions(altitudeMetres, relativeHumidity01, aerosolLoad01)`
+- `rage.sky.set_location(latitudeDegrees, longitudeDegrees)` (north/east positive; latitude -90..90, longitude -180..180)
 - `rage.sky.use_time_palette(trueOrFalse)`
 - `rage.sky.use_local_time(trueOrFalse)`
 - `rage.sky.set_time(hour, minute)`
 - `rage.sky.schedule_local("HH:MM", "#RRGGBB", transitionSeconds)`
 
-Schedules use the operating system's local timezone, cross midnight and fire once per local day per registration. They run while the Lua script is enabled and the scene runtime is active; they are not background OS tasks when the editor is closed. Script reload calls `on_create` and registers them again.
+Schedules use the operating system's local timezone, cross midnight and fire once per local day per registration. They run while the Lua script is enabled and the scene runtime is active; they are not background OS tasks when the editor is closed. Script reload calls `on_create` and registers them again. Solar-position calculations automatically use the current UTC offset, including daylight saving changes. For deterministic previews, disable local time and set the manual time in the Inspector.
 
 ## Scientific model and limits
 
@@ -48,4 +50,4 @@ A production spectral solver would need wavelength-dependent molecular profiles,
 
 ## Validation
 
-Tests cover sRGB parsing, the noon palette stop, local-time parsing, same-day and midnight schedule boundaries, smooth transition endpoints and atmospheric condition clamping. Real Vulkan GPU validation is still needed for tonemapping, cloud blending and performance.
+Tests cover sRGB parsing, the noon palette stop, local-time parsing, same-day and midnight schedule boundaries, smooth transition endpoints, atmospheric condition clamping, equinox solar elevation, seasonal declination and longitude-to-solar-time conversion. Real Vulkan GPU validation is still needed for tonemapping, cloud blending and performance.
