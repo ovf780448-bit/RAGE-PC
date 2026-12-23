@@ -40,13 +40,38 @@ int main() {
     require(!sky.useTimePalette, "Manual color did not disable the daily palette.");
     require(glm::length(sky.currentZenithColorSrgb() - srgbHexColor(0x87CEEBU)) < 1.0e-5F,
             "Color transition did not start from the active noon palette color.");
-    sky.advanceTransition(1.0F);
+    for (int frame = 0; frame < 4; ++frame) sky.advanceTransition(0.25F);
     require(glm::length(sky.currentZenithColorSrgb() -
               mixSrgbLinear(srgbHexColor(0x87CEEBU), srgbHexColor(0x00BFFFU), 0.5F)) < 1.0e-4F,
             "Color transition midpoint was incorrect.");
-    sky.advanceTransition(1.0F);
+    for (int frame = 0; frame < 4; ++frame) sky.advanceTransition(0.25F);
     require(glm::length(sky.currentZenithColorSrgb() - srgbHexColor(0x00BFFFU)) < 1.0e-5F,
             "Color transition did not reach its target.");
+
+    LocalClockReading equinoxClock;
+    equinoxClock.year = 2024;
+    equinoxClock.dayOfYear = 79; // 20 March in leap year 2024.
+    equinoxClock.hour = 12;
+    equinoxClock.minute = 8;
+    equinoxClock.hourOfDay = 12.0F + 8.0F / 60.0F;
+    equinoxClock.utcOffsetHours = 0.0F;
+    const SolarPosition equinoxSun = calculateSolarPosition(equinoxClock, 0.0F, 0.0F);
+    require(equinoxSun.solarElevationRadians > 88.0F * 0.01745329252F,
+            "Equatorial equinox sun should be near zenith at apparent solar noon.");
+
+    equinoxClock.dayOfYear = 171; // June solstice season.
+    equinoxClock.hourOfDay = 12.0F;
+    const SolarPosition northernSummer = calculateSolarPosition(equinoxClock, 60.0F, 0.0F);
+    equinoxClock.dayOfYear = 354; // December solstice season.
+    const SolarPosition northernWinter = calculateSolarPosition(equinoxClock, 60.0F, 0.0F);
+    require(northernSummer.solarElevationRadians >
+              northernWinter.solarElevationRadians + 0.70F,
+            "Solar elevation must reflect latitude and seasonal declination.");
+
+    const SolarPosition eastLongitude = calculateSolarPosition(equinoxClock, 0.0F, 15.0F);
+    require(eastLongitude.solarTimeHours > 0.0F &&
+            std::abs(eastLongitude.solarTimeHours - northernWinter.solarTimeHours) < 1.0e-4F,
+            "Solar time calculation should be deterministic for identical clock inputs.");
 
     sky.altitudeMeters = 1.0e9F;
     sky.relativeHumidity = -2.0F;
