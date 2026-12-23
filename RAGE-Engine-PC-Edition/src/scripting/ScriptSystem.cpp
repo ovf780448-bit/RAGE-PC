@@ -274,7 +274,13 @@ int luaSkySetZenithColor(lua_State* state) {
     return luaL_error(state, "rage.sky.set_zenith_color expects #RRGGBB.");
   const float duration = lua_gettop(state) >= 2
     ? static_cast<float>(luaL_checknumber(state, 2)) : 0.0F;
-  context->scene->skySettings().setZenithColor(color, duration);
+  auto& sky = context->scene->skySettings();
+  if (sky.useLocalTime) {
+    const auto clock = render::readLocalClock();
+    sky.timeOfDayHours = render::calculateSolarPosition(
+      clock, sky.latitudeDegrees, sky.longitudeDegrees).solarTimeHours;
+  }
+  sky.setZenithColor(color, duration);
   return 0;
 }
 
@@ -323,7 +329,11 @@ int luaSkyUseLocalTime(lua_State* state) {
   if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
   auto& sky = context->scene->skySettings();
   sky.useLocalTime = lua_toboolean(state, 1) != 0;
-  if (sky.useLocalTime) sky.timeOfDayHours = render::readLocalClock().hourOfDay;
+  if (sky.useLocalTime) {
+    const auto clock = render::readLocalClock();
+    sky.timeOfDayHours = render::calculateSolarPosition(
+      clock, sky.latitudeDegrees, sky.longitudeDegrees).solarTimeHours;
+  }
   return 0;
 }
 
@@ -389,7 +399,12 @@ void tickLocalSkySchedules(ScriptSystem::LuaContext& context,
       schedule.lastObservedDateKey, schedule.lastObservedMinute,
       now.dateKey, now.minuteOfDay, schedule.minuteOfDay);
     if (due && schedule.lastTriggeredDateKey != now.dateKey) {
-      scene.skySettings().setZenithColor(schedule.colorSrgb, schedule.transitionSeconds);
+      auto& sky = scene.skySettings();
+      if (sky.useLocalTime) {
+        sky.timeOfDayHours = render::calculateSolarPosition(
+          now, sky.latitudeDegrees, sky.longitudeDegrees).solarTimeHours;
+      }
+      sky.setZenithColor(schedule.colorSrgb, schedule.transitionSeconds);
       schedule.lastTriggeredDateKey = now.dateKey;
     }
     schedule.lastObservedDateKey = now.dateKey;
@@ -751,7 +766,10 @@ void ScriptSystem::update(float deltaSeconds, Scene& scene) {
   const float safeDelta = std::clamp(deltaSeconds, 0.0F, 0.25F);
   const auto localNow = render::readLocalClock();
   auto& sky = scene.skySettings();
-  if (sky.useLocalTime) sky.timeOfDayHours = localNow.hourOfDay;
+  if (sky.useLocalTime) {
+    sky.timeOfDayHours = render::calculateSolarPosition(
+      localNow, sky.latitudeDegrees, sky.longitudeDegrees).solarTimeHours;
+  }
   sky.advanceTransition(safeDelta);
   sky = render::sanitizeSkySettings(sky);
   for (auto& [entityId, entry] : scripts_) {
