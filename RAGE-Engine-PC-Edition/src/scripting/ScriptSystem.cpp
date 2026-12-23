@@ -301,6 +301,16 @@ int luaSkySetConditions(lua_State* state) {
   return 0;
 }
 
+int luaSkySetLocation(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
+  auto& sky = context->scene->skySettings();
+  sky.latitudeDegrees = static_cast<float>(luaL_checknumber(state, 1));
+  sky.longitudeDegrees = static_cast<float>(luaL_checknumber(state, 2));
+  sky = render::sanitizeSkySettings(sky);
+  return 0;
+}
+
 int luaSkyUseTimePalette(lua_State* state) {
   auto* context = contextFor(state);
   if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
@@ -479,6 +489,8 @@ void registerRageApi(lua_State* state, ScriptSystem::LuaContext* context) {
   lua_setfield(state, -2, "set_horizon_color");
   lua_pushcfunction(state, luaSkySetConditions);
   lua_setfield(state, -2, "set_conditions");
+  lua_pushcfunction(state, luaSkySetLocation);
+  lua_setfield(state, -2, "set_location");
   lua_pushcfunction(state, luaSkyUseTimePalette);
   lua_setfield(state, -2, "use_time_palette");
   lua_pushcfunction(state, luaSkyUseLocalTime);
