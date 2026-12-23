@@ -80,6 +80,34 @@ struct LocalClockReading {
   };
 }
 
+[[nodiscard]] inline float srgbToLinearChannel(float value) noexcept {
+  return value <= 0.04045F ? value / 12.92F
+    : std::pow((value + 0.055F) / 1.055F, 2.4F);
+}
+
+[[nodiscard]] inline float linearToSrgbChannel(float value) noexcept {
+  value = std::max(value, 0.0F);
+  return value <= 0.0031308F ? value * 12.92F
+    : 1.055F * std::pow(value, 1.0F / 2.4F) - 0.055F;
+}
+
+[[nodiscard]] inline glm::vec3 srgbToLinearColor(glm::vec3 value) noexcept {
+  return {srgbToLinearChannel(value.r), srgbToLinearChannel(value.g),
+          srgbToLinearChannel(value.b)};
+}
+
+[[nodiscard]] inline glm::vec3 linearToSrgbColor(glm::vec3 value) noexcept {
+  return {linearToSrgbChannel(value.r), linearToSrgbChannel(value.g),
+          linearToSrgbChannel(value.b)};
+}
+
+[[nodiscard]] inline glm::vec3 mixSrgbLinear(glm::vec3 a, glm::vec3 b,
+                                              float amount) noexcept {
+  return linearToSrgbColor(glm::mix(srgbToLinearColor(a),
+                                    srgbToLinearColor(b),
+                                    std::clamp(amount, 0.0F, 1.0F)));
+}
+
 [[nodiscard]] inline bool parseSrgbHexColor(std::string_view value,
                                             glm::vec3& color) noexcept {
   if (value.size() != 7U || value[0] != '#') return false;
@@ -120,8 +148,8 @@ inline const std::array<glm::vec3, 6> kSkyZenithPaletteSrgb{{
       const float raw = (wrappedHour - kSkyPaletteHours[index]) /
         (kSkyPaletteHours[index + 1U] - kSkyPaletteHours[index]);
       const float blend = raw * raw * (3.0F - 2.0F * raw);
-      return glm::mix(kSkyZenithPaletteSrgb[index],
-                      kSkyZenithPaletteSrgb[index + 1U], blend);
+      return mixSrgbLinear(kSkyZenithPaletteSrgb[index],
+                           kSkyZenithPaletteSrgb[index + 1U], blend);
     }
   }
   return kSkyZenithPaletteSrgb.back();
@@ -147,7 +175,7 @@ struct SkySettings {
     }
     const float t = std::clamp(transitionElapsedSeconds /
       std::max(transitionDurationSeconds, 1.0e-4F), 0.0F, 1.0F);
-    return glm::mix(transitionStartSrgb, transitionTargetSrgb, t * t * (3.0F - 2.0F * t));
+    return mixSrgbLinear(transitionStartSrgb, transitionTargetSrgb, t * t * (3.0F - 2.0F * t));
   }
 
   void setZenithColor(glm::vec3 target, float durationSeconds = 0.0F) noexcept {
