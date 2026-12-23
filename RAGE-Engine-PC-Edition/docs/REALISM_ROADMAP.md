@@ -110,7 +110,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 
 ### Implemented in RAGE PC 0.24 — Point Lights and seam-aware cubemap shadows
-- Added a serializable Point Light component with color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample-count controls. Scene format v11 stores these values while versions 1–9 remain loadable.
+- Added a serializable Point Light component with color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample-count controls. Scene format v10 stores these values while versions 1–9 remain loadable.
 - The Inspector can add/remove Point Light components and edit their lighting and shadow settings. New projects receive a starter Point Light.
 - The scene renderer gathers up to four visible Point Lights and shares their world-space data with each mesh draw.
 - Added a Vulkan cube-compatible depth array with four cube slots (six faces per light), a dedicated render pass/framebuffer per face, a samplerCubeArray binding and explicit initialization/read-write synchronization.
@@ -120,17 +120,21 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Four local lights are supported at 512×512 per face in this initial tier. Higher resolutions, PCSS for point lights, Spot Lights and atlases remain future work.
 - Automated coverage includes six-face orientation and seam math plus Point Light scene serialization/world-space extraction. Windows CI and physical-GPU visual checks are still required before treating the renderer as visually validated.
 
-### Implemented in RAGE PC 0.25 — dynamic sky and atmospheric controls
+### Implemented in RAGE PC 0.25 — dynamic sky palette and atmosphere
 - Scene format v11 persists zenith/horizon sRGB colors, daily-palette mode, local-time mode, altitude, humidity and aerosol load. Versions 1–10 retain their legacy defaults and remain loadable.
-- The fullscreen sky pass blends six authored zenith swatches across the local day, fades to the pale #DFECF7 horizon, and layers dawn/dusk/night, altitude thinning and aerosol haze on top.
-- The Inspector exposes the palette, manual color controls, local clock and atmospheric condition sliders.
-- Lua exposes `rage.sky` controls and local `HH:MM` daily schedules with optional smooth transitions.
-- This is a real-time, artist-adjustable approximation informed by Rayleigh and Mie scattering, not a spectral radiative-transfer solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
+- The fullscreen sky pass blends six zenith swatches, fades to #DFECF7 at the horizon, and layers dawn/dusk/night, altitude thinning and aerosol haze on top.
+- Lua exposes `rage.sky` color controls and local `HH:MM` daily schedules with optional smooth transitions.
+
+### Implemented in RAGE PC 0.26 — latitude and seasonal solar cycle
+- Scene format v12 persists project latitude and longitude; old scenes default to 0°, 0° and remain readable.
+- NOAA's equation-of-time, solar-declination and hour-angle approximation drives true solar time and solar elevation using local date/time, current UTC offset including daylight saving, and east-positive longitude.
+- Sunrise, sunset, dawn and twilight now shift with season and project geography. The Inspector shows latitude, longitude and solar-elevation diagnostics; Lua exposes `rage.sky.set_location(latitude, longitude)`.
+- The model is a real-time approximation, not a full ephemeris or wavelength-integrated spectral solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
 
 ## Milestone 1.2 — Atmosphere, clouds and weather
 
 - Physically coherent clear-sky scattering and blue daytime sky.
-- Solar elevation, sunset, sunrise and moon/night cycle.
+- Seasonal solar elevation, sunrise/sunset and twilight are implemented; a physically animated moon cycle remains planned.
 - Exposure adaptation and night luminance targets that prevent a day-bright night sky.
 - Independent controls for fog density, cloud coverage, humidity, precipitation and exposure.
 - Weather fields with gradual transitions rather than abrupt color swaps.
