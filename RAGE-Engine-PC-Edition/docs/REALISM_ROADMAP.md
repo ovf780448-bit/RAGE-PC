@@ -12,6 +12,13 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - World axes are drawn in editor colors: X red, Y green and Z blue.
 - Existing fly, orbit, pan, zoom and focus camera controls are retained.
 
+### Dynamic sky color and atmospheric controls
+
+- Scene format v11 persists palette mode, local-time mode, zenith/horizon sRGB colors, altitude, humidity and aerosol load.
+- The fullscreen sky pass uses daily palette blending, dawn/dusk/night transitions, altitude thinning and humidity-modulated aerosol haze.
+- Lua exposes `rage.sky` controls and local `HH:MM` color scheduling while the scene runtime is active.
+- This is a real-time approximation informed by Rayleigh and Mie scattering, not a full spectral radiative-transfer solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
+
 ### Remaining in 0.7
 - Advanced center/plane gizmo constraints and improved rotation interaction; basic plane handles are now functional.
 - FBX/glTF import and material extraction; the current real imported-mesh path is OBJ.
@@ -110,7 +117,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 
 ### Implemented in RAGE PC 0.24 — Point Lights and seam-aware cubemap shadows
-- Added a serializable Point Light component with color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample-count controls. Scene format v10 stores these values while versions 1–9 remain loadable.
+- Added a serializable Point Light component with color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample-count controls. Scene format v11 stores these values while versions 1–9 remain loadable.
 - The Inspector can add/remove Point Light components and edit their lighting and shadow settings. New projects receive a starter Point Light.
 - The scene renderer gathers up to four visible Point Lights and shares their world-space data with each mesh draw.
 - Added a Vulkan cube-compatible depth array with four cube slots (six faces per light), a dedicated render pass/framebuffer per face, a samplerCubeArray binding and explicit initialization/read-write synchronization.
