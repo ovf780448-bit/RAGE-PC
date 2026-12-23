@@ -1942,7 +1942,6 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         trackLastItem(before, changed);
       }
       {
-        const SceneSnapshot before = scene.snapshot();
         int samples = static_cast<int>(entity->pointLight->shadowSamples);
         const SceneSnapshot beforeSamples = scene.snapshot();
         const bool changed = ImGui::SliderInt("Shadow Samples", &samples, 4, 32);
