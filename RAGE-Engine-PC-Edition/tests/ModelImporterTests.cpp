@@ -286,9 +286,9 @@ int main() {
       }
     }
     require(sawPortableModelReference,
-            "Scene version 11 must store model references relative to the scene.");
+            "Scene version 12 must store model references relative to the scene.");
     require(sawPortableTextureReference,
-            "Scene version 11 must store material texture references relative to the scene.");
+            "Scene version 12 must store material texture references relative to the scene.");
 
     // Older version 8 scenes keep their absolute path interpretation.
     auto legacyJson = portableJson;
@@ -316,9 +316,9 @@ int main() {
     rage::Scene movedScene;
     const fs::path movedScenePath = movedProject / "Scenes" / "Portable.ragescene";
     requireWithError([&] { return movedScene.load(movedScenePath,&error); },
-                     error, "Loading moved version 11 project failed");
+                     error, "Loading moved version 12 project failed");
     require(meshCount(movedScene) == 1U,
-            "Moved version 11 project must reload imported geometry.");
+            "Moved version 12 project must reload imported geometry.");
     require(!movedScene.skySettings().useTimePalette &&
             glm::length(movedScene.skySettings().zenithColorSrgb -
               rage::render::srgbHexColor(0x00BFFFU)) < 1.0e-4F &&
