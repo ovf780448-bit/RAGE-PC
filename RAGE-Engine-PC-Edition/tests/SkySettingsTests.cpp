@@ -73,11 +73,24 @@ int main() {
               northernWinter.solarTimeHours) - 1.0F) < 1.0e-3F,
             "A 15-degree eastward longitude shift should advance true solar time by one hour.");
 
+    LocalClockReading utcMinusThree = equinoxClock;
+    utcMinusThree.hourOfDay = 12.0F;
+    utcMinusThree.utcOffsetHours = -3.0F;
+    const SolarPosition timezoneAligned = calculateSolarPosition(utcMinusThree, 0.0F, -45.0F);
+    utcMinusThree.utcOffsetHours = 0.0F;
+    const SolarPosition utcReference = calculateSolarPosition(utcMinusThree, 0.0F, 0.0F);
+    require(std::abs(timezoneAligned.solarTimeHours - utcReference.solarTimeHours) < 1.0e-4F,
+            "Timezone meridian and UTC offset should cancel at the matching longitude.");
+
     sky.altitudeMeters = 1.0e9F;
+    sky.latitudeDegrees = 120.0F;
+    sky.longitudeDegrees = -999.0F;
     sky.relativeHumidity = -2.0F;
     sky.aerosolPollution = 4.0F;
     sky = sanitizeSkySettings(sky);
     require(sky.altitudeMeters == 100000.0F &&
+            sky.latitudeDegrees == 90.0F &&
+            sky.longitudeDegrees == -180.0F &&
             sky.relativeHumidity == 0.0F &&
             sky.aerosolPollution == 1.0F,
             "Atmosphere condition sanitization failed.");
