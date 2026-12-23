@@ -1626,8 +1626,12 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       ImGui::ColorEdit3("Horizon edge color", &sky.horizonColorSrgb.x);
       ImGui::Separator();
       ImGui::TextDisabled("ZENITH PALETTE | sRGB");
-      const auto applyPreset = [&sky](const char* label, glm::vec3 color) {
-        if (ImGui::Button(label, {-1.0F, 0.0F})) sky.setZenithColor(color, 0.25F);
+      const auto applyPreset = [&sky, solarHour = solarPreview.solarTimeHours](
+          const char* label, glm::vec3 color) {
+        if (ImGui::Button(label, {-1.0F, 0.0F})) {
+          if (sky.useLocalTime) sky.timeOfDayHours = solarHour;
+          sky.setZenithColor(color, 0.25F);
+        }
       };
       applyPreset("#8DA4BC | Cool blue-gray", render::srgbHexColor(0x8DA4BCU));
       applyPreset("#87CEEB | Sky Blue", render::srgbHexColor(0x87CEEBU));
