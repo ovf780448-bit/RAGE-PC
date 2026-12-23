@@ -816,13 +816,14 @@ std::vector<RenderInstance> Scene::renderInstances() const {
 }
 
 SceneSnapshot Scene::snapshot() const {
-  return {entities_, nextId_};
+  return {entities_, nextId_, skySettings_};
 }
 
 void Scene::restore(const SceneSnapshot& snapshotValue) {
   entities_ = snapshotValue.entities;
   nextId_ = snapshotValue.nextId;
   if (nextId_ == 0) nextId_ = 1;
+  skySettings_ = render::sanitizeSkySettings(snapshotValue.skySettings);
 }
 
 bool Scene::importModel(const std::filesystem::path& path, std::string* error) {
@@ -1074,7 +1075,17 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 10;
+    root["version"] = 11;
+    root["skyAtmosphere"] = {
+      {"useTimePalette", skySettings_.useTimePalette},
+      {"useLocalTime", skySettings_.useLocalTime},
+      {"zenithColorSrgb", toJson(skySettings_.zenithColorSrgb)},
+      {"horizonColorSrgb", toJson(skySettings_.horizonColorSrgb)},
+      {"timeOfDayHours", skySettings_.timeOfDayHours},
+      {"altitudeMeters", skySettings_.altitudeMeters},
+      {"relativeHumidity", skySettings_.relativeHumidity},
+      {"aerosolPollution", skySettings_.aerosolPollution}
+    };
     root["entities"] = Json::array();
 
     for (const auto& entity : entities_) {
@@ -1196,10 +1207,26 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 10) || !root.contains("entities") ||
+        (version < 1 || version > 11) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
+
+    render::SkySettings loadedSkySettings;
+    if (root.contains("skyAtmosphere") && root["skyAtmosphere"].is_object()) {
+      const auto& sky = root["skyAtmosphere"];
+      loadedSkySettings.useTimePalette = sky.value("useTimePalette", loadedSkySettings.useTimePalette);
+      loadedSkySettings.useLocalTime = sky.value("useLocalTime", loadedSkySettings.useLocalTime);
+      loadedSkySettings.zenithColorSrgb = fromJson(
+        sky.value("zenithColorSrgb", Json{}), loadedSkySettings.zenithColorSrgb);
+      loadedSkySettings.horizonColorSrgb = fromJson(
+        sky.value("horizonColorSrgb", Json{}), loadedSkySettings.horizonColorSrgb);
+      loadedSkySettings.timeOfDayHours = sky.value("timeOfDayHours", loadedSkySettings.timeOfDayHours);
+      loadedSkySettings.altitudeMeters = sky.value("altitudeMeters", loadedSkySettings.altitudeMeters);
+      loadedSkySettings.relativeHumidity = sky.value("relativeHumidity", loadedSkySettings.relativeHumidity);
+      loadedSkySettings.aerosolPollution = sky.value("aerosolPollution", loadedSkySettings.aerosolPollution);
+    }
+    loadedSkySettings = render::sanitizeSkySettings(loadedSkySettings);
 
     std::vector<Entity> loadedEntities;
     loadedEntities.reserve(root["entities"].size());
@@ -1405,6 +1432,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     entities_ = std::move(loadedEntities);
     nextId_ = maximumId + 1;
     if (nextId_ == 0) nextId_ = 1;
+    skySettings_ = loadedSkySettings;
     return true;
   } catch (const std::exception& exception) {
     if (error) *error = exception.what();
