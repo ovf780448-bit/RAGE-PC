@@ -3798,7 +3798,7 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
         for (std::uint32_t face = 0; face < kPointShadowFaceCount; ++face) {
           const std::uint32_t layer = lightIndex * kPointShadowFaceCount + face;
           VkRenderPassBeginInfo shadowInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-          shadowInfo.renderPass = shadowRenderPass_;
+          shadowInfo.renderPass = pointShadowRenderPass_;
           shadowInfo.framebuffer = pointShadowFramebuffers_[layer];
           shadowInfo.renderArea.offset = {0, 0};
           shadowInfo.renderArea.extent = pointExtent;
