@@ -13,6 +13,7 @@
 #include "render/ScreenSpaceSettings.hpp"
 #include "render/PointShadowCubemap.hpp"
 #include "render/CloudSettings.hpp"
+#include "render/SkySettings.hpp"
 
 #include <imgui.h>
 #include <backends/imgui_impl_glfw.h>
@@ -1567,6 +1568,38 @@ bool VulkanContext::updateDrawTextureDescriptors(const RenderInstance& instance,
     writes[i].pImageInfo=&infos[i];
   }
   vkUpdateDescriptorSets(device_,static_cast<std::uint32_t>(writes.size()),writes.data(),0,nullptr);
+  return true;
+}
+
+bool VulkanContext::updateSkyUniform(const render::SkySettings& skySettings,
+                                     const DirectionalLightComponent& skyLight,
+                                     std::uint32_t frameIndex) {
+  const auto found = drawUniformResources_.find(std::numeric_limits<std::uint64_t>::max());
+  if (found == drawUniformResources_.end() || frameIndex >= kFramesInFlight) return false;
+  const auto sky = render::sanitizeSkySettings(skySettings);
+  DrawUniformData data;
+  data.baseColor = glm::vec4(sky.currentZenithColorSrgb(), 1.0F);
+  data.materialParams = {sky.relativeHumidity, sky.aerosolPollution,
+                         sky.altitudeMeters, sky.timeOfDayHours};
+  data.emissiveData = glm::vec4(sky.horizonColorSrgb, 1.0F);
+  data.lightDirectionIntensity = glm::vec4(skyLight.direction, skyLight.intensity);
+  data.lightColor = glm::vec4(skyLight.color, skyLight.castShadows ? 1.0F : 0.0F);
+  data.cameraPosition = glm::vec4(camera_.position(), 1.0F);
+  const auto& palette = render::kSkyZenithPaletteSrgb;
+  data.cameraForward = glm::vec4(palette[0], 1.0F);
+  data.shadowCascadeSplits = glm::vec4(palette[1], 1.0F);
+  data.shadowCascadeTexelWorldSize = glm::vec4(palette[2], 1.0F);
+  data.shadowSettings = glm::vec4(palette[3], 1.0F);
+  data.surfaceParams = glm::vec4(palette[4], 1.0F);
+  data.shadowFilterSettings = glm::vec4(palette[5], 1.0F);
+  data.shadowQualitySettings = {sky.useTimePalette ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F};
+
+  void* mapped = nullptr;
+  if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,
+                           sizeof(DrawUniformData), 0, &mapped),
+               "vkMapMemory(sky uniform)")) return false;
+  std::memcpy(mapped, &data, sizeof(DrawUniformData));
+  vkUnmapMemory(device_, found->second.memories[frameIndex]);
   return true;
 }
 
@@ -3875,7 +3908,8 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
       vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
       vkCmdSetScissor(commandBuffer, 0, 1, &viewportScissor);
 
-      const auto skyUniform = drawUniformResources_.find(0);
+      const auto skyUniform = drawUniformResources_.find(
+        std::numeric_limits<std::uint64_t>::max());
       if (skyUniform == drawUniformResources_.end()) return false;
       const VkDescriptorSet skySet = skyUniform->second.descriptorSets[currentFrame_];
       SkyPushConstants skyData;
@@ -4181,6 +4215,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
                               const render::ShadowSettings& shadowSettings,
                               const render::ScreenSpaceSettings& screenSpaceSettings,
                               const render::VolumetricCloudSettings& cloudSettings,
+                              const render::SkySettings& skySettings,
                               float elapsedSeconds) {
   if (!initialized_) return false;
   shadowSettings_ = render::sanitizeShadowSettings(shadowSettings);
@@ -4409,6 +4444,17 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
       !updateDrawTextureDescriptors(gridInstance, currentFrame_)) {
     return false;
   }
+
+  RenderInstance skyInstance;
+  skyInstance.entityId = std::numeric_limits<std::uint64_t>::max();
+  skyInstance.material.shadingModel = ShadingModel::Unlit;
+  if (!ensureDrawUniformResources(skyInstance.entityId) ||
+      !updateDrawTextureDescriptors(skyInstance, currentFrame_)) {
+    return false;
+  }
+  const DirectionalLightComponent defaultSkyLight{};
+  const auto& skyLight = instances.empty() ? defaultSkyLight : instances.front().directionalLight;
+  if (!updateSkyUniform(skySettings, skyLight, currentFrame_)) return false;
 
   std::uint32_t imageIndex = 0;
   const VkResult acquireResult = vkAcquireNextImageKHR(
