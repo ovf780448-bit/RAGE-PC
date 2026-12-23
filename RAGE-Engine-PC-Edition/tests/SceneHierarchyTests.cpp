@@ -132,6 +132,17 @@ int main() {
     materialChild.material->wetness = 0.45F;
     materialChild.material->dustAmount = 0.23F;
     const std::uint64_t materialChildId = materialChild.id;
+    auto& pointLightEntity = scene.createEntity("Point Light", rage::EntityKind::Empty);
+    pointLightEntity.transform.position = {1.5F, 2.5F, -3.5F};
+    pointLightEntity.pointLight.emplace();
+    pointLightEntity.pointLight->color = {0.8F, 0.6F, 0.4F};
+    pointLightEntity.pointLight->intensity = 72.0F;
+    pointLightEntity.pointLight->range = 24.0F;
+    pointLightEntity.pointLight->castShadows = true;
+    pointLightEntity.pointLight->shadowBias = 0.035F;
+    pointLightEntity.pointLight->shadowRadiusTexels = 2.25F;
+    pointLightEntity.pointLight->shadowSamples = 24U;
+    const std::uint64_t pointLightId = pointLightEntity.id;
     materialChild.rigidBody.emplace();
     materialChild.rigidBody->mass = 2.5F;
     materialChild.rigidBody->radius = 0.75F;
@@ -180,6 +191,30 @@ int main() {
                 "Rigid Body velocity must survive scene serialization.");
     require(!loadedChild->rigidBody->dynamic,
             "Rigid Body dynamic flag must survive scene serialization.");
+
+    const rage::Entity* loadedPointLight = loaded.findEntity(pointLightId);
+    require(loadedPointLight && loadedPointLight->pointLight.has_value(),
+            "Point Light component must survive scene serialization.");
+    requireNear(loadedPointLight->pointLight->color, glm::vec3(0.8F, 0.6F, 0.4F),
+                "Point Light color must survive scene serialization.");
+    require(near(loadedPointLight->pointLight->intensity, 72.0F) &&
+            near(loadedPointLight->pointLight->range, 24.0F) &&
+            near(loadedPointLight->pointLight->shadowBias, 0.035F) &&
+            near(loadedPointLight->pointLight->shadowRadiusTexels, 2.25F) &&
+            loadedPointLight->pointLight->shadowSamples == 24U &&
+            loadedPointLight->pointLight->castShadows,
+            "Point Light photometric and shadow properties must survive scene serialization.");
+
+    const auto pointLightRenderInstances = loaded.renderInstances();
+    require(!pointLightRenderInstances.empty() &&
+            pointLightRenderInstances.front().pointLightCount == 1U,
+            "Visible mesh render instances must receive the scene's bounded point-light list.");
+    requireNear(pointLightRenderInstances.front().pointLights[0].position,
+                glm::vec3(1.5F, 2.5F, -3.5F),
+                "Point Light render data must use its world-space transform.");
+    require(near(pointLightRenderInstances.front().pointLights[0].intensity, 72.0F) &&
+            near(pointLightRenderInstances.front().pointLights[0].range, 24.0F),
+            "Point Light render data must preserve sanitized intensity and range.");
 
     std::filesystem::remove(filePath);
     std::cout << "RAGE scene hierarchy/component tests passed.\n";
