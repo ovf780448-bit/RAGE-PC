@@ -17,7 +17,7 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Camera input is updated before the editor draws selection bounds and gizmos, so camera motion and overlay projection use the same frame matrix. Wheel input is disabled over the toolbar and active ImGui widgets.
 - Manipulator pivots use the mesh bounds centre; rotate/scale preserve that centre for imported meshes with off-centre source origins.
 - Selection-box edges are clipped in Vulkan homogeneous clip space before perspective division to prevent detached yellow segments near camera clipping planes.
-- Versioned .ragescene scene save/load (format v9, including layered material properties, Rigid Body data and scene-relative model/material/script references; formats v1–v8 remain supported).
+- Versioned .ragescene scene save/load (format v10, including Point Light properties, layered materials, Rigid Body data and scene-relative model/material/script references; formats v1–v9 remain supported).
 - Data-driven Render Graph that validates resource dependencies and schedules frame passes.
 - Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
 - Per-material shading selection: direct-lit PBR, three-band Toon and Unlit.
@@ -83,7 +83,7 @@ Camera wheel input is bounded; scrolling over the viewport toolbar or an active 
 - In Content Browser → MODELS, import supported formats through Assimp 6.0.6: OBJ, FBX, glTF 2.0, GLB 2.0, USD/USDA/USDC/USDZ, COLLADA/DAE and X3D XML, plus the built-in VRML97 / X3D Classic geometry reader.
 - Model import creates a root entity and preserves source-node hierarchy and local transforms. Imported mesh entities retain the source model path and mesh index so scene reload can reconstruct their geometry.
 - Mesh conversion currently includes positions, normals, UV0, tangents/handedness, vertex colours, triangle indices and basic PBR material factors. Embedded textures are extracted to a sidecar folder next to the source model.
-- Scene serialization format v9 stores imported model references and material/texture references with explicit scene-relative path markers; versions v1–v8 remain readable.
+- Scene serialization format v10 stores Point Light components, imported model references and material/texture references with explicit scene-relative path markers; versions v1–v9 remain readable.
 
 The 0.21 importer is designed around static triangle meshes. Skeletal skinning and imported animation clips are not yet consumed by the runtime. External sidecar files, glTF buffers/images and USD layers are not yet fully repackaged into a self-contained project; keep source files and their dependencies together. See `docs/PC_0_21_ASSET_PIPELINE_UI_SCRIPTING_CLOUDS.md` for the precise implemented scope and limitations.
 
