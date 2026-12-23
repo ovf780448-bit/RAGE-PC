@@ -945,7 +945,7 @@ bool VulkanContext::ensureDrawUniformResources(std::uint64_t entityId) {
     VkDescriptorImageInfo pointShadowInfo{};
     pointShadowInfo.sampler = pointShadowSampler_;
     pointShadowInfo.imageView = pointShadowImageView_;
-    pointShadowInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+    pointShadowInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
     const std::array<VkDescriptorImageInfo,9> fallbackInfos{{
       {defaultWhiteTexture_.sampler, defaultWhiteTexture_.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -3017,10 +3017,10 @@ bool VulkanContext::createPointShadowRenderPass() {
   attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
   attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
   attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-  // Keep all 24 array layers in one persistent layout. Only active faces are
-  // rendered, while inactive cube slots remain valid for the shared descriptor.
-  attachment.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
-  attachment.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+  // Keep every array layer shader-readable outside a face pass. The render pass
+  // transitions only the active face to depth-attachment layout, then back.
+  attachment.initialLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
 
   VkAttachmentReference depthReference{0, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
   VkSubpassDescription subpass{};
@@ -3639,10 +3639,9 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
     VkImageMemoryBarrier initializePointShadow{
       VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
     initializePointShadow.srcAccessMask = 0;
-    initializePointShadow.dstAccessMask =
-      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+    initializePointShadow.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
     initializePointShadow.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    initializePointShadow.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    initializePointShadow.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     initializePointShadow.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     initializePointShadow.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     initializePointShadow.image = pointShadowImage_;
