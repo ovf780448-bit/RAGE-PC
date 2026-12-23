@@ -1606,6 +1606,27 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
   data.shadowQualitySettings = {
     static_cast<float>(shadowSettings_.pcssFilterSamples), 0.0F, 0.0F, 0.0F
   };
+  data.pointLightInfo = {
+    static_cast<float>(pointLightCount_),
+    static_cast<float>(kPointShadowResolution),
+    0.0F, 0.0F
+  };
+  for (std::uint32_t lightIndex = 0; lightIndex < kMaxScenePointLights; ++lightIndex) {
+    for (std::uint32_t face = 0; face < kPointShadowFaceCount; ++face) {
+      data.pointLightViewProjection[lightIndex * kPointShadowFaceCount + face] =
+        pointLightViewProjections_[lightIndex][face];
+    }
+    if (lightIndex >= pointLightCount_) continue;
+    const auto& light = pointLights_[lightIndex];
+    data.pointLightPositionRange[lightIndex] = glm::vec4(light.position, light.range);
+    data.pointLightColorIntensity[lightIndex] = glm::vec4(light.color, light.intensity);
+    data.pointLightShadowSettings[lightIndex] = {
+      light.castShadows ? 1.0F : 0.0F,
+      light.shadowBias,
+      light.shadowRadiusTexels,
+      static_cast<float>(light.shadowSamples)
+    };
+  }
 
   void* mapped = nullptr;
   if (!checkVk(vkMapMemory(device_, found->second.memories[frameIndex], 0,
@@ -4017,6 +4038,35 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
   shadowSettings_ = render::sanitizeShadowSettings(shadowSettings);
   screenSpaceSettings_ = render::sanitizeScreenSpaceSettings(screenSpaceSettings);
   const auto safeCloudSettings = render::sanitizeCloudSettings(cloudSettings);
+
+  pointLights_ = {};
+  pointLightCount_ = instances.empty()
+    ? 0U : std::min(instances.front().pointLightCount, kMaxScenePointLights);
+  if (!instances.empty()) {
+    for (std::uint32_t lightIndex = 0; lightIndex < pointLightCount_; ++lightIndex) {
+      pointLights_[lightIndex] = instances.front().pointLights[lightIndex];
+    }
+  }
+  for (std::uint32_t lightIndex = 0; lightIndex < kMaxScenePointLights; ++lightIndex) {
+    const glm::vec3 lightPosition = lightIndex < pointLightCount_
+      ? pointLights_[lightIndex].position : glm::vec3(0.0F);
+    const float farPlane = lightIndex < pointLightCount_
+      ? std::max(pointLights_[lightIndex].range, 0.1F) : 100.0F;
+    for (std::uint32_t face = 0; face < kPointShadowFaceCount; ++face) {
+      if (lightIndex >= pointLightCount_) {
+        pointLightViewProjections_[lightIndex][face] = glm::mat4(1.0F);
+        continue;
+      }
+      const auto basis = render::pointShadowFaceBasis(
+        static_cast<render::PointShadowCubeFace>(face));
+      glm::mat4 projection = glm::perspective(
+        glm::radians(90.0F), 1.0F, 0.05F, farPlane);
+      projection[1][1] *= -1.0F;
+      const glm::mat4 view = glm::lookAt(
+        lightPosition, lightPosition + basis.direction, basis.up);
+      pointLightViewProjections_[lightIndex][face] = projection * view;
+    }
+  }
 
   const std::uint32_t requestedShadowResolution =
     render::shadowResolutionForQuality(shadowSettings_);
