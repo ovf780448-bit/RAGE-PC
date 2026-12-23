@@ -402,8 +402,8 @@ bool VulkanContext::initialize(GLFWwindow* window) {
       !createSceneFramebuffers() || !createGraphicsPipeline() || !createSkyPipeline() ||
       !createShadowResources() || !createShadowRenderPass() ||
       !createShadowFramebuffer() || !createShadowPipeline() ||
-      !createPointShadowResources() || !createPointShadowFramebuffers() ||
-      !createPointShadowPipeline() ||
+      !createPointShadowResources() || !createPointShadowRenderPass() ||
+      !createPointShadowFramebuffers() || !createPointShadowPipeline() ||
       !createCommandPool() || !createDefaultMaterialTextures() ||
       !createDefaultIblResources() || !createScreenSpaceResources() ||
       !createToneMappingResources() || !createToneMappingPipeline() ||
@@ -2827,7 +2827,7 @@ bool VulkanContext::refreshShadowDescriptors() {
   VkDescriptorImageInfo imageInfo{};
   imageInfo.sampler = shadowSampler_;
   imageInfo.imageView = shadowImageView_;
-  imageInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+  imageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
   for (const auto& [entityId, resources] : drawUniformResources_) {
     (void)entityId;
     for (const auto descriptorSet : resources.descriptorSets) {
@@ -3008,11 +3008,56 @@ bool VulkanContext::createPointShadowResources() {
                  "vkCreateSampler(point shadow cube array)");
 }
 
+bool VulkanContext::createPointShadowRenderPass() {
+  VkAttachmentDescription attachment{};
+  attachment.format = depthFormat_;
+  attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+  attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+  attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  // Keep all 24 array layers in one persistent layout. Only active faces are
+  // rendered, while inactive cube slots remain valid for the shared descriptor.
+  attachment.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
+  attachment.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
+
+  VkAttachmentReference depthReference{0, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription subpass{};
+  subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  subpass.pDepthStencilAttachment = &depthReference;
+
+  std::array<VkSubpassDependency, 2> dependencies{};
+  dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+  dependencies[0].dstSubpass = 0;
+  dependencies[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dependencies[0].dstStageMask =
+    VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+  dependencies[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  dependencies[0].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dependencies[1].srcSubpass = 0;
+  dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+  dependencies[1].srcStageMask =
+    VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+  dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dependencies[1].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+  dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+
+  VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  info.attachmentCount = 1;
+  info.pAttachments = &attachment;
+  info.subpassCount = 1;
+  info.pSubpasses = &subpass;
+  info.dependencyCount = static_cast<std::uint32_t>(dependencies.size());
+  info.pDependencies = dependencies.data();
+  return checkVk(vkCreateRenderPass(device_, &info, nullptr, &pointShadowRenderPass_),
+                 "vkCreateRenderPass(point shadow)");
+}
+
 bool VulkanContext::createPointShadowFramebuffers() {
-  if (shadowRenderPass_ == VK_NULL_HANDLE) return false;
+  if (pointShadowRenderPass_ == VK_NULL_HANDLE) return false;
   for (std::uint32_t layer = 0; layer < kPointShadowLayerCount; ++layer) {
     VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-    info.renderPass = shadowRenderPass_;
+    info.renderPass = pointShadowRenderPass_;
     info.attachmentCount = 1;
     info.pAttachments = &pointShadowFaceViews_[layer];
     info.width = kPointShadowResolution;
@@ -3025,7 +3070,7 @@ bool VulkanContext::createPointShadowFramebuffers() {
 }
 
 bool VulkanContext::createPointShadowPipeline() {
-  if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || shadowRenderPass_ == VK_NULL_HANDLE) return false;
+  if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || pointShadowRenderPass_ == VK_NULL_HANDLE) return false;
   const auto shaderDirectory = executableDirectory() / L"shaders";
   std::vector<std::uint32_t> vertexCode;
   std::vector<std::uint32_t> fragmentCode;
@@ -3115,7 +3160,7 @@ bool VulkanContext::createPointShadowPipeline() {
     info.pColorBlendState = &blend;
     info.pDynamicState = &dynamic;
     info.layout = pointShadowPipelineLayout_;
-    info.renderPass = shadowRenderPass_;
+    info.renderPass = pointShadowRenderPass_;
     ok = checkVk(vkCreateGraphicsPipelines(
       device_, VK_NULL_HANDLE, 1, &info, nullptr, &pointShadowPipeline_),
       "vkCreateGraphicsPipelines(point shadow)");
@@ -3138,6 +3183,9 @@ void VulkanContext::cleanupPointShadowRenderTargets() {
   if (device_ != VK_NULL_HANDLE && pointShadowPipelineLayout_ != VK_NULL_HANDLE)
     vkDestroyPipelineLayout(device_, pointShadowPipelineLayout_, nullptr);
   pointShadowPipelineLayout_ = VK_NULL_HANDLE;
+  if (device_ != VK_NULL_HANDLE && pointShadowRenderPass_ != VK_NULL_HANDLE)
+    vkDestroyRenderPass(device_, pointShadowRenderPass_, nullptr);
+  pointShadowRenderPass_ = VK_NULL_HANDLE;
 }
 
 void VulkanContext::cleanupPointShadowResources() {
@@ -3159,6 +3207,7 @@ void VulkanContext::cleanupPointShadowResources() {
   if (pointShadowImageMemory_ != VK_NULL_HANDLE)
     vkFreeMemory(device_, pointShadowImageMemory_, nullptr);
   pointShadowImageMemory_ = VK_NULL_HANDLE;
+  pointShadowImageInitialized_ = false;
 }
 
 bool VulkanContext::createRenderPass() {
@@ -4160,7 +4209,8 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
     shadowExtent_ = {requestedShadowResolution, requestedShadowResolution};
     if (!createShadowResources() || !createShadowRenderPass() ||
         !createShadowFramebuffer() || !createShadowPipeline() ||
-        !createPointShadowFramebuffers() || !createPointShadowPipeline() ||
+        !createPointShadowRenderPass() || !createPointShadowFramebuffers() ||
+        !createPointShadowPipeline() ||
         !refreshShadowDescriptors()) {
       std::cerr << "Failed to rebuild directional shadow resources at "
                 << requestedShadowResolution << "x" << requestedShadowResolution
