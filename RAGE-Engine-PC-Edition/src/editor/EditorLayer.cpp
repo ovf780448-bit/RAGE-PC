@@ -1620,6 +1620,18 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       applyPreset("#00BFFF | Deep Sky Blue", render::srgbHexColor(0x00BFFFU));
       applyPreset("#B2FFFF | Pure celestial", render::srgbHexColor(0xB2FFFFU));
       ImGui::Separator();
+      ImGui::TextDisabled("SOLAR GEOGRAPHY");
+      ImGui::SliderFloat("Latitude", &sky.latitudeDegrees, -90.0F, 90.0F, "%.3f deg");
+      ImGui::SliderFloat("Longitude", &sky.longitudeDegrees, -180.0F, 180.0F, "%.3f deg");
+      ImGui::TextDisabled("North/east positive. System UTC offset and daylight saving are detected automatically.");
+      const auto solarPreview = render::calculateSolarPosition(
+        localTime, sky.latitudeDegrees, sky.longitudeDegrees);
+      ImGui::Text("Solar elevation: %.1f deg | solar time: %02d:%02d",
+        solarPreview.solarElevationRadians * 57.2957795F,
+        static_cast<int>(solarPreview.solarTimeHours),
+        static_cast<int>((solarPreview.solarTimeHours -
+          std::floor(solarPreview.solarTimeHours)) * 60.0F));
+      ImGui::Separator();
       ImGui::TextDisabled("ATMOSPHERIC CONDITIONS");
       ImGui::SliderFloat("Altitude", &sky.altitudeMeters, 0.0F, 30000.0F, "%.0f m");
       ImGui::SliderFloat("Relative humidity", &sky.relativeHumidity, 0.0F, 1.0F, "%.2f");
