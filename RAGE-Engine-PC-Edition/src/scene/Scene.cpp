@@ -1075,13 +1075,15 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 11;
+    root["version"] = 12;
     root["skyAtmosphere"] = {
       {"useTimePalette", skySettings_.useTimePalette},
       {"useLocalTime", skySettings_.useLocalTime},
       {"zenithColorSrgb", toJson(skySettings_.zenithColorSrgb)},
       {"horizonColorSrgb", toJson(skySettings_.horizonColorSrgb)},
       {"timeOfDayHours", skySettings_.timeOfDayHours},
+      {"latitudeDegrees", skySettings_.latitudeDegrees},
+      {"longitudeDegrees", skySettings_.longitudeDegrees},
       {"altitudeMeters", skySettings_.altitudeMeters},
       {"relativeHumidity", skySettings_.relativeHumidity},
       {"aerosolPollution", skySettings_.aerosolPollution}
@@ -1207,7 +1209,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 11) || !root.contains("entities") ||
+        (version < 1 || version > 12) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -1222,6 +1224,8 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
       loadedSkySettings.horizonColorSrgb = fromJson(
         sky.value("horizonColorSrgb", Json{}), loadedSkySettings.horizonColorSrgb);
       loadedSkySettings.timeOfDayHours = sky.value("timeOfDayHours", loadedSkySettings.timeOfDayHours);
+      loadedSkySettings.latitudeDegrees = sky.value("latitudeDegrees", loadedSkySettings.latitudeDegrees);
+      loadedSkySettings.longitudeDegrees = sky.value("longitudeDegrees", loadedSkySettings.longitudeDegrees);
       loadedSkySettings.altitudeMeters = sky.value("altitudeMeters", loadedSkySettings.altitudeMeters);
       loadedSkySettings.relativeHumidity = sky.value("relativeHumidity", loadedSkySettings.relativeHumidity);
       loadedSkySettings.aerosolPollution = sky.value("aerosolPollution", loadedSkySettings.aerosolPollution);
