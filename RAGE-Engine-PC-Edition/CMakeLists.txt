@@ -86,6 +86,8 @@ set(RAGE_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/basic.frag.spv")
 set(RAGE_TONEMAP_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/tonemap.vert.spv")
 set(RAGE_TONEMAP_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/tonemap.frag.spv")
 set(RAGE_SHADOW_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/shadow.vert.spv")
+set(RAGE_POINT_SHADOW_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/point_shadow.vert.spv")
+set(RAGE_POINT_SHADOW_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/point_shadow.frag.spv")
 set(RAGE_SKY_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/sky.vert.spv")
 set(RAGE_SKY_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/sky.frag.spv")
 set(RAGE_SSR_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/ssr.frag.spv")
@@ -106,6 +108,12 @@ add_custom_command(OUTPUT "${RAGE_TONEMAP_FRAGMENT_SPV}"
 add_custom_command(OUTPUT "${RAGE_SHADOW_VERTEX_SPV}"
  COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert" -o "${RAGE_SHADOW_VERTEX_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert" VERBATIM)
+add_custom_command(OUTPUT "${RAGE_POINT_SHADOW_VERTEX_SPV}"
+ COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.vert" -o "${RAGE_POINT_SHADOW_VERTEX_SPV}"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.vert" VERBATIM)
+add_custom_command(OUTPUT "${RAGE_POINT_SHADOW_FRAGMENT_SPV}"
+ COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.frag" -o "${RAGE_POINT_SHADOW_FRAGMENT_SPV}"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.frag" VERBATIM)
 add_custom_command(OUTPUT "${RAGE_SKY_VERTEX_SPV}"
  COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert" -o "${RAGE_SKY_VERTEX_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert" VERBATIM)
@@ -123,6 +131,7 @@ add_custom_command(OUTPUT "${RAGE_DEPTH_PYRAMID_FRAGMENT_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth_pyramid.frag" VERBATIM)
 add_custom_target(rage_shaders ALL DEPENDS "${RAGE_VERTEX_SPV}" "${RAGE_FRAGMENT_SPV}"
  "${RAGE_TONEMAP_VERTEX_SPV}" "${RAGE_TONEMAP_FRAGMENT_SPV}" "${RAGE_SHADOW_VERTEX_SPV}"
+ "${RAGE_POINT_SHADOW_VERTEX_SPV}" "${RAGE_POINT_SHADOW_FRAGMENT_SPV}"
  "${RAGE_SKY_VERTEX_SPV}" "${RAGE_SKY_FRAGMENT_SPV}"
  "${RAGE_SSR_FRAGMENT_SPV}" "${RAGE_SSGI_FRAGMENT_SPV}" "${RAGE_DEPTH_PYRAMID_FRAGMENT_SPV}")
 add_library(rage_core
@@ -160,6 +169,8 @@ if(RAGE_BUILD_EDITOR)
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_TONEMAP_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/tonemap.vert.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_TONEMAP_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/tonemap.frag.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SHADOW_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/shadow.vert.spv"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_POINT_SHADOW_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/point_shadow.vert.spv"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_POINT_SHADOW_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/point_shadow.frag.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SKY_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/sky.vert.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SKY_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/sky.frag.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SSR_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/ssr.frag.spv"
