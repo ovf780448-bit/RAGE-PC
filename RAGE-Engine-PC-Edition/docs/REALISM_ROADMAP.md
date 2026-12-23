@@ -12,13 +12,6 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - World axes are drawn in editor colors: X red, Y green and Z blue.
 - Existing fly, orbit, pan, zoom and focus camera controls are retained.
 
-### Dynamic sky color and atmospheric controls
-
-- Scene format v11 persists palette mode, local-time mode, zenith/horizon sRGB colors, altitude, humidity and aerosol load.
-- The fullscreen sky pass uses daily palette blending, dawn/dusk/night transitions, altitude thinning and humidity-modulated aerosol haze.
-- Lua exposes `rage.sky` controls and local `HH:MM` color scheduling while the scene runtime is active.
-- This is a real-time approximation informed by Rayleigh and Mie scattering, not a full spectral radiative-transfer solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
-
 ### Remaining in 0.7
 - Advanced center/plane gizmo constraints and improved rotation interaction; basic plane handles are now functional.
 - FBX/glTF import and material extraction; the current real imported-mesh path is OBJ.
@@ -126,6 +119,13 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - The filter compares each radial depth sample before weighted visibility averaging, and converts its texel radius to an angular footprint. This avoids clamping a PCF kernel to the current face and avoids averaging depth values before blocker comparison.
 - Four local lights are supported at 512×512 per face in this initial tier. Higher resolutions, PCSS for point lights, Spot Lights and atlases remain future work.
 - Automated coverage includes six-face orientation and seam math plus Point Light scene serialization/world-space extraction. Windows CI and physical-GPU visual checks are still required before treating the renderer as visually validated.
+
+### Implemented in RAGE PC 0.25 — dynamic sky and atmospheric controls
+- Scene format v11 persists zenith/horizon sRGB colors, daily-palette mode, local-time mode, altitude, humidity and aerosol load. Versions 1–10 retain their legacy defaults and remain loadable.
+- The fullscreen sky pass blends six authored zenith swatches across the local day, fades to the pale #DFECF7 horizon, and layers dawn/dusk/night, altitude thinning and aerosol haze on top.
+- The Inspector exposes the palette, manual color controls, local clock and atmospheric condition sliders.
+- Lua exposes `rage.sky` controls and local `HH:MM` daily schedules with optional smooth transitions.
+- This is a real-time, artist-adjustable approximation informed by Rayleigh and Mie scattering, not a spectral radiative-transfer solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
 
 ## Milestone 1.2 — Atmosphere, clouds and weather
 
