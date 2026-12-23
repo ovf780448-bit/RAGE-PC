@@ -772,8 +772,11 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     if (!entity.visible || !entity.pointLight ||
         scenePointLightCount >= kMaxScenePointLights) continue;
     const auto& source = *entity.pointLight;
+    const glm::vec3 worldLightPosition = worldPosition(entity.id);
+    if (!std::isfinite(worldLightPosition.x) || !std::isfinite(worldLightPosition.y) ||
+        !std::isfinite(worldLightPosition.z)) continue;
     auto& target = scenePointLights[scenePointLightCount++];
-    target.position = worldPosition(entity.id);
+    target.position = worldLightPosition;
     target.color = {
       std::isfinite(source.color.r) ? std::clamp(source.color.r, 0.0F, 100.0F) : 1.0F,
       std::isfinite(source.color.g) ? std::clamp(source.color.g, 0.0F, 100.0F) : 1.0F,
