@@ -140,7 +140,8 @@ void Engine::run(){
   if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),
                           editor_.viewportAspect(),editor_.viewportRect(),instances,
                           editor_.exposureEv(),editor_.shadowSettings(),editor_.screenSpaceSettings(),
-                          editor_.cloudSettings(),static_cast<float>(clock_.elapsedSeconds()))){
+                          editor_.cloudSettings(),scene_.skySettings(),
+                          static_cast<float>(clock_.elapsedSeconds()))){
    std::cerr<<"The Vulkan frame loop reported a fatal error.\n";break;}
 
  }
