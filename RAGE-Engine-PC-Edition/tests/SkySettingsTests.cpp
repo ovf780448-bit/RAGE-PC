@@ -82,6 +82,39 @@ int main() {
     require(std::abs(timezoneAligned.solarTimeHours - utcReference.solarTimeHours) < 1.0e-4F,
             "Timezone meridian and UTC offset should cancel at the matching longitude.");
 
+    SkySettings localClockSky;
+    localClockSky.useTimePalette = true;
+    localClockSky.useLocalTime = true;
+    localClockSky.timeOfDayHours = 18.0F; // Keep this civil clock value in the scene.
+    LocalClockReading localEvening = equinoxClock;
+    localEvening.hourOfDay = 18.0F;
+    localEvening.utcOffsetHours = -3.0F;
+    localClockSky.longitudeDegrees = -60.0F;
+    const SolarPosition eveningSun = solarPositionForSky(localClockSky, localEvening);
+    require(std::abs(localClockSky.timeOfDayHours - 18.0F) < 1.0e-6F,
+            "Solar conversion must not overwrite the scene's civil local time.");
+    const glm::vec3 expectedSolarPalette = skyPaletteColorAt(eveningSun.solarTimeHours);
+    localClockSky.setZenithColorAtPaletteHour(
+      srgbHexColor(0x00BFFFU), 2.0F, eveningSun.solarTimeHours);
+    require(glm::length(localClockSky.transitionStartSrgb - expectedSolarPalette) < 1.0e-5F,
+            "A manual transition must start at the currently visible true-solar palette color.");
+    require(std::abs(localClockSky.timeOfDayHours - 18.0F) < 1.0e-6F,
+            "A solar-time transition must preserve the saved civil local time.");
+
+    SkySettings manualClockSky;
+    manualClockSky.useLocalTime = false;
+    manualClockSky.timeOfDayHours = 12.5F;
+    manualClockSky.latitudeDegrees = -3.0F;
+    manualClockSky.longitudeDegrees = -60.0F;
+    const SolarPosition manualSolar = solarPositionForSky(manualClockSky, localEvening);
+    LocalClockReading explicitManualClock = localEvening;
+    explicitManualClock.hourOfDay = 12.5F;
+    const SolarPosition directManualSolar = calculateSolarPosition(
+      explicitManualClock, manualClockSky.latitudeDegrees, manualClockSky.longitudeDegrees);
+    require(std::abs(manualSolar.solarTimeHours - directManualSolar.solarTimeHours) < 1.0e-5F &&
+            std::abs(manualClockSky.timeOfDayHours - 12.5F) < 1.0e-6F,
+            "Manual civil time must be converted to solar time exactly once.");
+
     sky.altitudeMeters = 1.0e9F;
     sky.latitudeDegrees = 120.0F;
     sky.longitudeDegrees = -999.0F;
