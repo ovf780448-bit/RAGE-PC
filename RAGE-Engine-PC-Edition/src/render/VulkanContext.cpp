@@ -402,6 +402,8 @@ bool VulkanContext::initialize(GLFWwindow* window) {
       !createSceneFramebuffers() || !createGraphicsPipeline() || !createSkyPipeline() ||
       !createShadowResources() || !createShadowRenderPass() ||
       !createShadowFramebuffer() || !createShadowPipeline() ||
+      !createPointShadowResources() || !createPointShadowFramebuffers() ||
+      !createPointShadowPipeline() ||
       !createCommandPool() || !createDefaultMaterialTextures() ||
       !createDefaultIblResources() || !createScreenSpaceResources() ||
       !createToneMappingResources() || !createToneMappingPipeline() ||
@@ -2900,6 +2902,235 @@ bool VulkanContext::createShadowPipeline() {
   }
   vkDestroyShaderModule(device_, module, nullptr);
   return ok;
+}
+
+bool VulkanContext::createPointShadowResources() {
+  if (pointShadowImage_ != VK_NULL_HANDLE) return true;
+  if (depthFormat_ == VK_FORMAT_UNDEFINED) return false;
+
+  VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+  image.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+  image.imageType = VK_IMAGE_TYPE_2D;
+  image.extent = {kPointShadowResolution, kPointShadowResolution, 1};
+  image.mipLevels = 1;
+  image.arrayLayers = kPointShadowLayerCount;
+  image.format = depthFormat_;
+  image.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  image.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+  image.samples = VK_SAMPLE_COUNT_1_BIT;
+  image.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  if (!checkVk(vkCreateImage(device_, &image, nullptr, &pointShadowImage_),
+               "vkCreateImage(point shadow cube array)")) return false;
+
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(device_, pointShadowImage_, &requirements);
+  VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+  allocation.allocationSize = requirements.size;
+  try {
+    allocation.memoryTypeIndex = findMemoryType(
+      requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return false;
+  }
+  if (!checkVk(vkAllocateMemory(device_, &allocation, nullptr, &pointShadowImageMemory_),
+               "vkAllocateMemory(point shadow cube array)") ||
+      !checkVk(vkBindImageMemory(device_, pointShadowImage_, pointShadowImageMemory_, 0),
+               "vkBindImageMemory(point shadow cube array)")) return false;
+
+  VkImageViewCreateInfo cubeArrayView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  cubeArrayView.image = pointShadowImage_;
+  cubeArrayView.viewType = VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
+  cubeArrayView.format = depthFormat_;
+  cubeArrayView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+  cubeArrayView.subresourceRange.baseMipLevel = 0;
+  cubeArrayView.subresourceRange.levelCount = 1;
+  cubeArrayView.subresourceRange.baseArrayLayer = 0;
+  cubeArrayView.subresourceRange.layerCount = kPointShadowLayerCount;
+  if (!checkVk(vkCreateImageView(device_, &cubeArrayView, nullptr, &pointShadowImageView_),
+               "vkCreateImageView(point shadow cube array)")) return false;
+
+  for (std::uint32_t layer = 0; layer < kPointShadowLayerCount; ++layer) {
+    VkImageViewCreateInfo faceView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+    faceView.image = pointShadowImage_;
+    faceView.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    faceView.format = depthFormat_;
+    faceView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    faceView.subresourceRange.baseMipLevel = 0;
+    faceView.subresourceRange.levelCount = 1;
+    faceView.subresourceRange.baseArrayLayer = layer;
+    faceView.subresourceRange.layerCount = 1;
+    if (!checkVk(vkCreateImageView(device_, &faceView, nullptr, &pointShadowFaceViews_[layer]),
+                 "vkCreateImageView(point shadow face)")) return false;
+  }
+
+  VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+  sampler.magFilter = VK_FILTER_NEAREST;
+  sampler.minFilter = VK_FILTER_NEAREST;
+  sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+  sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  sampler.anisotropyEnable = VK_FALSE;
+  sampler.compareEnable = VK_FALSE;
+  sampler.minLod = 0.0F;
+  sampler.maxLod = 0.0F;
+  return checkVk(vkCreateSampler(device_, &sampler, nullptr, &pointShadowSampler_),
+                 "vkCreateSampler(point shadow cube array)");
+}
+
+bool VulkanContext::createPointShadowFramebuffers() {
+  if (shadowRenderPass_ == VK_NULL_HANDLE) return false;
+  for (std::uint32_t layer = 0; layer < kPointShadowLayerCount; ++layer) {
+    VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    info.renderPass = shadowRenderPass_;
+    info.attachmentCount = 1;
+    info.pAttachments = &pointShadowFaceViews_[layer];
+    info.width = kPointShadowResolution;
+    info.height = kPointShadowResolution;
+    info.layers = 1;
+    if (!checkVk(vkCreateFramebuffer(device_, &info, nullptr, &pointShadowFramebuffers_[layer]),
+                 "vkCreateFramebuffer(point shadow face)")) return false;
+  }
+  return true;
+}
+
+bool VulkanContext::createPointShadowPipeline() {
+  if (drawDescriptorSetLayout_ == VK_NULL_HANDLE || shadowRenderPass_ == VK_NULL_HANDLE) return false;
+  const auto shaderDirectory = executableDirectory() / L"shaders";
+  std::vector<std::uint32_t> vertexCode;
+  std::vector<std::uint32_t> fragmentCode;
+  if (!loadShader(shaderDirectory / L"point_shadow.vert.spv", vertexCode) ||
+      !loadShader(shaderDirectory / L"point_shadow.frag.spv", fragmentCode)) return false;
+  const VkShaderModule vertex = createShaderModule(device_, vertexCode);
+  const VkShaderModule fragment = createShaderModule(device_, fragmentCode);
+  if (vertex == VK_NULL_HANDLE || fragment == VK_NULL_HANDLE) {
+    if (vertex != VK_NULL_HANDLE) vkDestroyShaderModule(device_, vertex, nullptr);
+    if (fragment != VK_NULL_HANDLE) vkDestroyShaderModule(device_, fragment, nullptr);
+    return false;
+  }
+
+  VkPipelineShaderStageCreateInfo vertexStage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+  vertexStage.stage = VK_SHADER_STAGE_VERTEX_BIT;
+  vertexStage.module = vertex;
+  vertexStage.pName = "main";
+  VkPipelineShaderStageCreateInfo fragmentStage{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+  fragmentStage.stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+  fragmentStage.module = fragment;
+  fragmentStage.pName = "main";
+  const std::array stages{vertexStage, fragmentStage};
+
+  VkVertexInputBindingDescription binding{
+    0, static_cast<std::uint32_t>(sizeof(Vertex)), VK_VERTEX_INPUT_RATE_VERTEX};
+  VkVertexInputAttributeDescription attribute{
+    0, 0, VK_FORMAT_R32G32B32_SFLOAT,
+    static_cast<std::uint32_t>(offsetof(Vertex, position))};
+  VkPipelineVertexInputStateCreateInfo vertexInput{
+    VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+  vertexInput.vertexBindingDescriptionCount = 1;
+  vertexInput.pVertexBindingDescriptions = &binding;
+  vertexInput.vertexAttributeDescriptionCount = 1;
+  vertexInput.pVertexAttributeDescriptions = &attribute;
+
+  VkPipelineInputAssemblyStateCreateInfo assembly{
+    VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+  assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  VkPipelineViewportStateCreateInfo viewport{
+    VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+  viewport.viewportCount = 1;
+  viewport.scissorCount = 1;
+  VkPipelineRasterizationStateCreateInfo raster{
+    VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+  raster.polygonMode = VK_POLYGON_MODE_FILL;
+  raster.cullMode = VK_CULL_MODE_NONE;
+  raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+  raster.lineWidth = 1.0F;
+  VkPipelineMultisampleStateCreateInfo multisample{
+    VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+  multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+  VkPipelineDepthStencilStateCreateInfo depth{
+    VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+  depth.depthTestEnable = VK_TRUE;
+  depth.depthWriteEnable = VK_TRUE;
+  depth.depthCompareOp = VK_COMPARE_OP_LESS;
+  VkPipelineColorBlendStateCreateInfo blend{
+    VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+  const std::array dynamicStates{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dynamic{
+    VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+  dynamic.dynamicStateCount = static_cast<std::uint32_t>(dynamicStates.size());
+  dynamic.pDynamicStates = dynamicStates.data();
+
+  VkPushConstantRange push{};
+  push.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+  push.size = sizeof(PointShadowPushConstants);
+  VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  layout.setLayoutCount = 1;
+  layout.pSetLayouts = &drawDescriptorSetLayout_;
+  layout.pushConstantRangeCount = 1;
+  layout.pPushConstantRanges = &push;
+
+  bool ok = checkVk(vkCreatePipelineLayout(
+    device_, &layout, nullptr, &pointShadowPipelineLayout_),
+    "vkCreatePipelineLayout(point shadow)");
+  if (ok) {
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.stageCount = static_cast<std::uint32_t>(stages.size());
+    info.pStages = stages.data();
+    info.pVertexInputState = &vertexInput;
+    info.pInputAssemblyState = &assembly;
+    info.pViewportState = &viewport;
+    info.pRasterizationState = &raster;
+    info.pMultisampleState = &multisample;
+    info.pDepthStencilState = &depth;
+    info.pColorBlendState = &blend;
+    info.pDynamicState = &dynamic;
+    info.layout = pointShadowPipelineLayout_;
+    info.renderPass = shadowRenderPass_;
+    ok = checkVk(vkCreateGraphicsPipelines(
+      device_, VK_NULL_HANDLE, 1, &info, nullptr, &pointShadowPipeline_),
+      "vkCreateGraphicsPipelines(point shadow)");
+  }
+
+  vkDestroyShaderModule(device_, fragment, nullptr);
+  vkDestroyShaderModule(device_, vertex, nullptr);
+  return ok;
+}
+
+void VulkanContext::cleanupPointShadowRenderTargets() {
+  for (auto& framebuffer : pointShadowFramebuffers_) {
+    if (device_ != VK_NULL_HANDLE && framebuffer != VK_NULL_HANDLE)
+      vkDestroyFramebuffer(device_, framebuffer, nullptr);
+    framebuffer = VK_NULL_HANDLE;
+  }
+  if (device_ != VK_NULL_HANDLE && pointShadowPipeline_ != VK_NULL_HANDLE)
+    vkDestroyPipeline(device_, pointShadowPipeline_, nullptr);
+  pointShadowPipeline_ = VK_NULL_HANDLE;
+  if (device_ != VK_NULL_HANDLE && pointShadowPipelineLayout_ != VK_NULL_HANDLE)
+    vkDestroyPipelineLayout(device_, pointShadowPipelineLayout_, nullptr);
+  pointShadowPipelineLayout_ = VK_NULL_HANDLE;
+}
+
+void VulkanContext::cleanupPointShadowResources() {
+  cleanupPointShadowRenderTargets();
+  if (device_ == VK_NULL_HANDLE) return;
+  if (pointShadowSampler_ != VK_NULL_HANDLE)
+    vkDestroySampler(device_, pointShadowSampler_, nullptr);
+  pointShadowSampler_ = VK_NULL_HANDLE;
+  for (auto& view : pointShadowFaceViews_) {
+    if (view != VK_NULL_HANDLE) vkDestroyImageView(device_, view, nullptr);
+    view = VK_NULL_HANDLE;
+  }
+  if (pointShadowImageView_ != VK_NULL_HANDLE)
+    vkDestroyImageView(device_, pointShadowImageView_, nullptr);
+  pointShadowImageView_ = VK_NULL_HANDLE;
+  if (pointShadowImage_ != VK_NULL_HANDLE)
+    vkDestroyImage(device_, pointShadowImage_, nullptr);
+  pointShadowImage_ = VK_NULL_HANDLE;
+  if (pointShadowImageMemory_ != VK_NULL_HANDLE)
+    vkFreeMemory(device_, pointShadowImageMemory_, nullptr);
+  pointShadowImageMemory_ = VK_NULL_HANDLE;
 }
 
 bool VulkanContext::createRenderPass() {
