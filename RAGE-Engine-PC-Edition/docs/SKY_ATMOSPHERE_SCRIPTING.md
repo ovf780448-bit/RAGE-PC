@@ -35,10 +35,10 @@ Available calls:
 - `rage.sky.set_location(latitudeDegrees, longitudeDegrees)` (north/east positive; latitude -90..90, longitude -180..180)
 - `rage.sky.use_time_palette(trueOrFalse)`
 - `rage.sky.use_local_time(trueOrFalse)`
-- `rage.sky.set_time(hour, minute)`
+- `rage.sky.set_time(hour, minute)` (civil local/manual time; solar correction is applied once for the selected location)
 - `rage.sky.schedule_local("HH:MM", "#RRGGBB", transitionSeconds)`
 
-Schedules use the operating system's local timezone, cross midnight and fire once per local day per registration. They run while the Lua script is enabled and the scene runtime is active; they are not background OS tasks when the editor is closed. Script reload calls `on_create` and registers them again. Solar-position calculations automatically use the current UTC offset, including daylight saving changes. For deterministic previews, disable local time and set the manual time in the Inspector.
+Schedules use the operating system's civil local timezone, cross midnight and fire once per local day per registration. They run while the Lua script is enabled and the scene runtime is active; they are not background OS tasks when the editor is closed. Script reload calls `on_create` and registers them again. Solar-position calculations automatically use the current UTC offset, including daylight saving changes. The stored manual clock remains civil time; the renderer converts it to true solar time exactly once using the project's location. For deterministic previews, disable local time and set the manual civil time in the Inspector.
 
 ## Scientific model and limits
 
