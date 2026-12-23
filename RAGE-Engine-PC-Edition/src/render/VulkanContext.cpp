@@ -455,7 +455,8 @@ bool VulkanContext::selectPhysicalDevice() {
     vkGetPhysicalDeviceFeatures(candidate, &candidateFeatures);
     vkGetPhysicalDeviceProperties(candidate, &candidateProperties);
     if (candidateFeatures.imageCubeArray != VK_TRUE ||
-        candidateProperties.limits.maxImageArrayLayers < kPointShadowLayerCount) continue;
+        candidateProperties.limits.maxImageArrayLayers < kPointShadowLayerCount ||
+        candidateProperties.limits.maxImageDimensionCube < kPointShadowResolution) continue;
     const auto support = querySwapchainSupport(candidate, surface_);
     if (support.formats.empty() || support.presentModes.empty()) continue;
 
