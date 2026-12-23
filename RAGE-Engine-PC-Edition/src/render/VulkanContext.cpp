@@ -3634,6 +3634,29 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   if (!checkVk(vkBeginCommandBuffer(commandBuffer, &beginInfo), "vkBeginCommandBuffer")) return false;
 
+  if (!pointShadowImageInitialized_) {
+    VkImageMemoryBarrier initializePointShadow{
+      VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    initializePointShadow.srcAccessMask = 0;
+    initializePointShadow.dstAccessMask =
+      VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
+    initializePointShadow.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    initializePointShadow.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    initializePointShadow.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    initializePointShadow.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    initializePointShadow.image = pointShadowImage_;
+    initializePointShadow.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    initializePointShadow.subresourceRange.baseMipLevel = 0;
+    initializePointShadow.subresourceRange.levelCount = 1;
+    initializePointShadow.subresourceRange.baseArrayLayer = 0;
+    initializePointShadow.subresourceRange.layerCount = kPointShadowLayerCount;
+    vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
+      VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+      VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+      0, 0, nullptr, 0, nullptr, 1, &initializePointShadow);
+  }
+
   const float framebufferWidth = static_cast<float>(swapchainExtent_.width);
   const float framebufferHeight = static_cast<float>(swapchainExtent_.height);
   const bool hasViewport = viewportRect.z > 1.0F && viewportRect.w > 1.0F;
@@ -4420,6 +4443,7 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
   submitInfo.pSignalSemaphores = &renderFinishedSemaphores_[currentFrame_];
   if (!checkVk(vkQueueSubmit(graphicsQueue_, 1, &submitInfo, inFlightFences_[currentFrame_]),
                "vkQueueSubmit")) return false;
+  pointShadowImageInitialized_ = true;
 
   // Publish this frame as the next temporal SSGI source. Queue submission order
   // guarantees that the following frame reads these images after this write.
