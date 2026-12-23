@@ -2828,7 +2828,7 @@ bool VulkanContext::refreshShadowDescriptors() {
   VkDescriptorImageInfo imageInfo{};
   imageInfo.sampler = shadowSampler_;
   imageInfo.imageView = shadowImageView_;
-  imageInfo.imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+  imageInfo.imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
   for (const auto& [entityId, resources] : drawUniformResources_) {
     (void)entityId;
     for (const auto descriptorSet : resources.descriptorSets) {
