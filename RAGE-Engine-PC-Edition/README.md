@@ -17,7 +17,7 @@ RAGE is an independent native Windows game-engine project inspired by the ambiti
 - Camera input is updated before the editor draws selection bounds and gizmos, so camera motion and overlay projection use the same frame matrix. Wheel input is disabled over the toolbar and active ImGui widgets.
 - Manipulator pivots use the mesh bounds centre; rotate/scale preserve that centre for imported meshes with off-centre source origins.
 - Selection-box edges are clipped in Vulkan homogeneous clip space before perspective division to prevent detached yellow segments near camera clipping planes.
-- Versioned .ragescene scene save/load (format v11, including Point Light properties, dynamic sky palette, atmospheric conditions, layered materials, Rigid Body data and scene-relative asset references; formats v1–v10 remain supported).
+- Versioned .ragescene scene save/load (format v12, including Point Lights, dynamic sky palette, latitude/longitude-based solar cycle, atmospheric conditions, layered materials, Rigid Body data and scene-relative asset references; formats v1–v11 remain supported).
 - Data-driven Render Graph that validates resource dependencies and schedules frame passes.
 - Per-entity, per-frame Vulkan uniform descriptors for material and lighting data.
 - Per-material shading selection: direct-lit PBR, three-band Toon and Unlit.
@@ -83,7 +83,7 @@ Camera wheel input is bounded; scrolling over the viewport toolbar or an active 
 - In Content Browser → MODELS, import supported formats through Assimp 6.0.6: OBJ, FBX, glTF 2.0, GLB 2.0, USD/USDA/USDC/USDZ, COLLADA/DAE and X3D XML, plus the built-in VRML97 / X3D Classic geometry reader.
 - Model import creates a root entity and preserves source-node hierarchy and local transforms. Imported mesh entities retain the source model path and mesh index so scene reload can reconstruct their geometry.
 - Mesh conversion currently includes positions, normals, UV0, tangents/handedness, vertex colours, triangle indices and basic PBR material factors. Embedded textures are extracted to a sidecar folder next to the source model.
-- Scene serialization format v10 stores Point Light components, imported model references and material/texture references with explicit scene-relative path markers; versions v1–v9 remain readable.
+- Scene serialization format v12 stores Point Light components, imported model references, material/texture references and sky atmosphere/solar location settings with explicit scene-relative path markers; versions v1–v11 remain readable.
 
 The 0.21 importer is designed around static triangle meshes. Skeletal skinning and imported animation clips are not yet consumed by the runtime. External sidecar files, glTF buffers/images and USD layers are not yet fully repackaged into a self-contained project; keep source files and their dependencies together. See `docs/PC_0_21_ASSET_PIPELINE_UI_SCRIPTING_CLOUDS.md` for the precise implemented scope and limitations.
 
@@ -99,7 +99,7 @@ Keep the generated shaders folder beside RAGEEditor.exe.
 
 ## Dynamic sky and atmosphere
 
-The visible zenith supports a six-stop local-time sRGB palette (`#4179AF`, `#93B4D7`, `#89CFF0`, `#87CEEB`, `#AEC6D2`, `#8DA4BC`) with a pale `#DFECF7` horizon edge. A time-of-day shader blends dawn, daylight, twilight and night; altitude thins the apparent atmosphere, while relative humidity modulates aerosol haze. Scene sky settings are serializable and accessible to Lua through `rage.sky`, including a once-per-local-day `HH:MM` color scheduler. See [SKY_ATMOSPHERE_SCRIPTING.md](docs/SKY_ATMOSPHERE_SCRIPTING.md) for the API and scientific model limits.
+The visible zenith supports a six-stop sRGB palette (`#4179AF`, `#93B4D7`, `#89CFF0`, `#87CEEB`, `#AEC6D2`, `#8DA4BC`) with a pale `#DFECF7` horizon edge. The solar cycle uses NOAA's equation-of-time, solar declination and hour-angle approximation, with project latitude/longitude and the computer's local UTC offset. Sunrise, sunset, dawn and twilight therefore shift with season and geography. Altitude thins the apparent atmosphere, while relative humidity modulates aerosol haze. Lua exposes `rage.sky`, including daily local-time color schedules. See [SKY_ATMOSPHERE_SCRIPTING.md](docs/SKY_ATMOSPHERE_SCRIPTING.md).
 
 ## Development roadmap
 
