@@ -3701,13 +3701,89 @@ bool VulkanContext::recordCommandBuffer(VkCommandBuffer commandBuffer, std::uint
   }
 
   if (!frameGraph.addPass({
+    "Point Shadow Cubemaps",
+    {{"pointShadowDepth", RenderResourceAccess::Write}},
+    {"Directional Shadow Map"},
+    [this, commandBuffer, &instances, vertexOffset]() {
+      const VkExtent2D pointExtent{kPointShadowResolution, kPointShadowResolution};
+      const VkViewport pointViewport{0.0F, 0.0F,
+        static_cast<float>(kPointShadowResolution),
+        static_cast<float>(kPointShadowResolution), 0.0F, 1.0F};
+      const VkRect2D pointScissor{{0, 0}, pointExtent};
+      VkClearValue shadowClear{};
+      shadowClear.depthStencil = {1.0F, 0};
+
+      for (std::uint32_t lightIndex = 0; lightIndex < pointLightCount_; ++lightIndex) {
+        const auto& light = pointLights_[lightIndex];
+        if (!light.castShadows || light.range <= 0.05F) continue;
+        for (std::uint32_t face = 0; face < kPointShadowFaceCount; ++face) {
+          const std::uint32_t layer = lightIndex * kPointShadowFaceCount + face;
+          VkRenderPassBeginInfo shadowInfo{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+          shadowInfo.renderPass = shadowRenderPass_;
+          shadowInfo.framebuffer = pointShadowFramebuffers_[layer];
+          shadowInfo.renderArea.offset = {0, 0};
+          shadowInfo.renderArea.extent = pointExtent;
+          shadowInfo.clearValueCount = 1;
+          shadowInfo.pClearValues = &shadowClear;
+          vkCmdBeginRenderPass(commandBuffer, &shadowInfo, VK_SUBPASS_CONTENTS_INLINE);
+          vkCmdSetViewport(commandBuffer, 0, 1, &pointViewport);
+          vkCmdSetScissor(commandBuffer, 0, 1, &pointScissor);
+          vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pointShadowPipeline_);
+
+          for (const auto& instance : instances) {
+            if (!instance.castShadows) continue;
+            const auto drawResources = drawUniformResources_.find(instance.entityId);
+            if (drawResources == drawUniformResources_.end()) {
+              vkCmdEndRenderPass(commandBuffer);
+              return false;
+            }
+            const VkDescriptorSet drawSet =
+              drawResources->second.descriptorSets[currentFrame_];
+            vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+              pointShadowPipelineLayout_, 0, 1, &drawSet, 0, nullptr);
+
+            PointShadowPushConstants transform{};
+            transform.lightViewProjection = pointLightViewProjections_[lightIndex][face];
+            transform.lightPositionFar = glm::vec4(light.position, light.range);
+            vkCmdPushConstants(commandBuffer, pointShadowPipelineLayout_,
+              VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+              0, sizeof(PointShadowPushConstants), &transform);
+
+            if (instance.mesh) {
+              const auto mesh = importedMeshBuffers_.find(instance.entityId);
+              if (mesh == importedMeshBuffers_.end()) {
+                vkCmdEndRenderPass(commandBuffer);
+                return false;
+              }
+              const VkDeviceSize offset = 0;
+              vkCmdBindVertexBuffers(commandBuffer, 0, 1, &mesh->second.vertex, &offset);
+              vkCmdBindIndexBuffer(commandBuffer, mesh->second.index, 0, VK_INDEX_TYPE_UINT32);
+              vkCmdDrawIndexed(commandBuffer, mesh->second.indexCount, 1, 0, 0, 0);
+            } else {
+              vkCmdBindVertexBuffers(commandBuffer, 0, 1, &vertexBuffer_, &vertexOffset);
+              vkCmdBindIndexBuffer(commandBuffer, indexBuffer_, 0, VK_INDEX_TYPE_UINT16);
+              vkCmdDrawIndexed(commandBuffer, indexCount_, 1, 0, 0, 0);
+            }
+          }
+          vkCmdEndRenderPass(commandBuffer);
+        }
+      }
+      return true;
+    }
+  })) {
+    std::cerr << "Could not add point-shadow cubemap pass to the render graph.\n";
+    return false;
+  }
+
+  if (!frameGraph.addPass({
     "Opaque Geometry",
     {{"hdrSceneColor", RenderResourceAccess::Write},
      {"sceneDepth", RenderResourceAccess::Write},
      {"gbufferNormalRoughness", RenderResourceAccess::Write},
      {"gbufferAlbedoMetallic", RenderResourceAccess::Write},
-     {"directionalShadowDepth", RenderResourceAccess::Read}},
-    {"Directional Shadow Map"},
+     {"directionalShadowDepth", RenderResourceAccess::Read},
+     {"pointShadowDepth", RenderResourceAccess::Read}},
+    {"Directional Shadow Map", "Point Shadow Cubemaps"},
     [this, commandBuffer, &visibleInstances, &scenePassActive, &viewport, &viewportScissor,
      viewProjection, vertexOffset, imageIndex, cloudSettings, elapsedSeconds]() {
       VkClearValue sceneClear[4]{};
