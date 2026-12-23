@@ -28,6 +28,13 @@ int main() {
                 "  local found = rage.scene.find_by_name(rage.entity.get_name())\n"
                 "  assert(found ~= nil and rage.scene.exists(found))\n"
                 "  assert(rage.math.clamp(5.0, 0.0, 1.0) == 1.0)\n"
+                "  rage.sky.use_time_palette(false)\n"
+                "  rage.sky.set_zenith_color('#00BFFF', 0.0)\n"
+                "  rage.sky.set_horizon_color('#DFECF7')\n"
+                "  rage.sky.set_conditions(120.0, 0.7, 0.2)\n"
+                "  rage.sky.use_local_time(false)\n"
+                "  rage.sky.set_time(12, 30)\n"
+                "  rage.sky.schedule_local('23:59', '#93B4D7', 2.0)\n"
                 "end\n"
                 "function on_update(dt)\n"
                 "  rage.entity.translate(dt, 0, 0)\n"
@@ -57,6 +64,16 @@ int main() {
       throw std::runtime_error("Lua scale or visibility API failed.");
     if(std::abs(scene.findEntity(entityId)->rigidBody->velocity.x-2.0F)>1.0e-4F)
       throw std::runtime_error("Lua Rigidbody impulse API failed.");
+    const auto& sky = scene.skySettings();
+    if (sky.useTimePalette || sky.useLocalTime ||
+        glm::length(sky.zenithColorSrgb - rage::render::srgbHexColor(0x00BFFFU)) > 1.0e-4F ||
+        glm::length(sky.horizonColorSrgb - rage::render::srgbHexColor(0xDFECF7U)) > 1.0e-4F ||
+        std::abs(sky.altitudeMeters - 120.0F) > 1.0e-4F ||
+        std::abs(sky.relativeHumidity - 0.7F) > 1.0e-4F ||
+        std::abs(sky.aerosolPollution - 0.2F) > 1.0e-4F ||
+        std::abs(sky.timeOfDayHours - 12.5F) > 1.0e-4F) {
+      throw std::runtime_error("Lua sky controls did not update scene atmosphere.");
+    }
 
     scripts.update(0.25F,scene);
     if(std::abs(scene.findEntity(entityId)->transform.position.x-1.25F)>1.0e-4F)
