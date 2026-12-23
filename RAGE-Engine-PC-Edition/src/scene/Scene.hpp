@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -83,6 +84,29 @@ struct DirectionalLightComponent {
   bool castShadows{true};
 };
 
+struct PointLightComponent {
+  glm::vec3 color{1.0F};
+  float intensity{45.0F};
+  float range{12.0F};
+  bool castShadows{true};
+  float shadowBias{0.02F};
+  float shadowRadiusTexels{1.5F};
+  std::uint32_t shadowSamples{16U};
+};
+
+inline constexpr std::uint32_t kMaxScenePointLights = 4U;
+
+struct PointLightRenderData {
+  glm::vec3 position{0.0F};
+  glm::vec3 color{1.0F};
+  float intensity{0.0F};
+  float range{0.0F};
+  bool castShadows{false};
+  float shadowBias{0.02F};
+  float shadowRadiusTexels{1.5F};
+  std::uint32_t shadowSamples{16U};
+};
+
 struct ScriptComponent {
   std::string assetPath;
   bool enabled{true};
@@ -107,6 +131,7 @@ struct Entity {
   std::optional<MaterialComponent> material;
   std::optional<CameraComponent> camera;
   std::optional<DirectionalLightComponent> directionalLight;
+  std::optional<PointLightComponent> pointLight;
   std::optional<RigidBodyComponent> rigidBody;
   std::optional<ScriptComponent> script;
 };
@@ -119,6 +144,8 @@ struct RenderInstance {
   DirectionalLightComponent directionalLight;
   bool castShadows{true};
   bool receiveShadows{true};
+  std::array<PointLightRenderData, kMaxScenePointLights> pointLights{};
+  std::uint32_t pointLightCount{0U};
 };
 
 struct SceneSnapshot {
