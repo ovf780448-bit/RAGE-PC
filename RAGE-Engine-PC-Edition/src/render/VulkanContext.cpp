@@ -167,19 +167,17 @@ struct alignas(16) DrawUniformData {
   glm::vec4 surfaceParams{0.0F, 0.1F, 0.0F, 0.0F}; // clearcoat, coat roughness, wetness, dust
   glm::vec4 shadowFilterSettings{1.0F, 2.0F, 4.0F, 16.0F}; // filter, PCF radius, PCSS light size, blocker samples
   glm::vec4 shadowQualitySettings{16.0F, 0.0F, 0.0F, 0.0F}; // PCSS filter samples
-  std::array<glm::mat4, kMaxScenePointLights * 6U> pointLightViewProjection{};
   std::array<glm::vec4, kMaxScenePointLights> pointLightPositionRange{};
   std::array<glm::vec4, kMaxScenePointLights> pointLightColorIntensity{};
   std::array<glm::vec4, kMaxScenePointLights> pointLightShadowSettings{};
   glm::vec4 pointLightInfo{0.0F};
 };
-static_assert(offsetof(DrawUniformData, pointLightViewProjection) == 528 &&
-              offsetof(DrawUniformData, pointLightPositionRange) == 2064 &&
-              offsetof(DrawUniformData, pointLightColorIntensity) == 2128 &&
-              offsetof(DrawUniformData, pointLightShadowSettings) == 2192 &&
-              offsetof(DrawUniformData, pointLightInfo) == 2256 &&
-              sizeof(DrawUniformData) == 2272,
-              "Point-light uniform data must match the GLSL std140 layout.");
+static_assert(offsetof(DrawUniformData, pointLightPositionRange) == 528 &&
+              offsetof(DrawUniformData, pointLightColorIntensity) == 592 &&
+              offsetof(DrawUniformData, pointLightShadowSettings) == 656 &&
+              offsetof(DrawUniformData, pointLightInfo) == 720 &&
+              sizeof(DrawUniformData) == 736,
+              "Point-light uniform data must match the compact GLSL std140 layout.");
 
 struct alignas(16) PointShadowPushConstants {
   glm::mat4 lightViewProjection{1.0F};
@@ -1619,12 +1617,7 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
     static_cast<float>(kPointShadowResolution),
     0.0F, 0.0F
   };
-  for (std::uint32_t lightIndex = 0; lightIndex < kMaxScenePointLights; ++lightIndex) {
-    for (std::uint32_t face = 0; face < kPointShadowFaceCount; ++face) {
-      data.pointLightViewProjection[lightIndex * kPointShadowFaceCount + face] =
-        pointLightViewProjections_[lightIndex][face];
-    }
-    if (lightIndex >= pointLightCount_) continue;
+  for (std::uint32_t lightIndex = 0; lightIndex < pointLightCount_; ++lightIndex) {
     const auto& light = pointLights_[lightIndex];
     data.pointLightPositionRange[lightIndex] = glm::vec4(light.position, light.range);
     data.pointLightColorIntensity[lightIndex] = glm::vec4(light.color, light.intensity);
