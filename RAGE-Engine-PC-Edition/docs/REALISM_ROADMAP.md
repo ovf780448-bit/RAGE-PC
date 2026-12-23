@@ -108,6 +108,14 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - RAGE PC 0.19 has half-resolution Vulkan SSR/SSGI passes, min/max Hi-Z traversal, SSR binary hit refinement and environment-specular fallback, SSGI camera reprojection with depth/normal rejection, and depth/normal bilateral upsampling. Remaining: dedicated motion-vector-aware history for animated objects, temporal SSR filtering, local/planar probes, voxel/probe GI and optional ray-traced quality tiers.
 - Temporal anti-aliasing and selected post-processing with quality settings.
 
+
+### Implemented in RAGE PC 0.23 — point-shadow cubemap seam groundwork
+- Added deterministic orientation and face/UV conversion helpers for all six point-shadow cubemap faces.
+- Added direction-space PCF tap offsets with a pole-safe tangent basis. Filter taps naturally cross into adjacent cube faces rather than clamping at the current face edge.
+- Added texel-to-angular-radius conversion and radial-depth encoding/comparison so depth values use one light-centred distance scale across all six faces.
+- Added automated tests for all face orientations, shared-edge agreement, face-crossing taps, edge/corner/pole stability, radial-depth consistency and invalid settings.
+- This is a tested algorithm foundation, not an active rendering feature. The PC Vulkan scene still has no Point Light component or six-face shadow pass; those resources, descriptors, lighting and GPU visual tests remain required before point-light shadows appear in scenes.
+
 ## Milestone 1.2 — Atmosphere, clouds and weather
 
 - Physically coherent clear-sky scattering and blue daytime sky.
