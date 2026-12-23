@@ -223,7 +223,7 @@ int main() {
     requireWithError([&] { return x3dvReloaded.load(x3dvScenePath,&error); }, error, "Reloading X3D scene failed");
     require(meshCount(x3dvReloaded)==1U,"X3D Classic geometry must reload from the source asset.");
 
-    // Version 9 stores absolute imported paths relative to the scene file,
+    // Version 10 stores imported paths relative to the scene file,
     // so moving the complete project folder keeps model and texture references valid.
     const fs::path portableProject = root / "portable_project";
     const fs::path portableModels = portableProject / "Assets" / "Models";
@@ -260,8 +260,8 @@ int main() {
       std::ifstream input(portableScenePath);
       input >> portableJson;
     }
-    require(portableJson.value("version", 0) == 9,
-            "New scenes must use serialization version 9.");
+    require(portableJson.value("version", 0) == 10,
+            "New scenes must use serialization version 10.");
     bool sawPortableModelReference = false;
     bool sawPortableTextureReference = false;
     for (auto& entity : portableJson["entities"]) {
@@ -276,9 +276,9 @@ int main() {
       }
     }
     require(sawPortableModelReference,
-            "Scene version 9 must store model references relative to the scene.");
+            "Scene version 10 must store model references relative to the scene.");
     require(sawPortableTextureReference,
-            "Scene version 9 must store material texture references relative to the scene.");
+            "Scene version 10 must store material texture references relative to the scene.");
 
     // Older version 8 scenes keep their absolute path interpretation.
     auto legacyJson = portableJson;
@@ -306,9 +306,9 @@ int main() {
     rage::Scene movedScene;
     const fs::path movedScenePath = movedProject / "Scenes" / "Portable.ragescene";
     requireWithError([&] { return movedScene.load(movedScenePath,&error); },
-                     error, "Loading moved version 9 project failed");
+                     error, "Loading moved version 10 project failed");
     require(meshCount(movedScene) == 1U,
-            "Moved version 9 project must reload imported geometry.");
+            "Moved version 10 project must reload imported geometry.");
     bool foundMovedModel = false;
     bool foundMovedTexture = false;
     for (const auto& entity : movedScene.entities()) {
