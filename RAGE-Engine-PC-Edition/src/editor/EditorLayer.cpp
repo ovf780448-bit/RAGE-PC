@@ -1595,8 +1595,14 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       auto& sky = scene.skySettings();
       ImGui::TextDisabled("ZENITH COLOR, DAILY CYCLE AND ATMOSPHERIC HAZE");
       ImGui::Checkbox("Use daily sky palette", &sky.useTimePalette);
-      ImGui::Checkbox("Follow system local time", &sky.useLocalTime);
       const auto localTime = render::readLocalClock();
+      bool followLocalTime = sky.useLocalTime;
+      if (ImGui::Checkbox("Follow system local time", &followLocalTime)) {
+        if (!followLocalTime && sky.useLocalTime) {
+          sky.timeOfDayHours = localTime.hourOfDay;
+        }
+        sky.useLocalTime = followLocalTime;
+      }
       ImGui::TextDisabled("System local time: %02d:%02d:%02d",
                           localTime.hour, localTime.minute, localTime.second);
       if (!sky.useLocalTime) {
@@ -1629,8 +1635,7 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       const auto applyPreset = [&sky, solarHour = solarPreview.solarTimeHours](
           const char* label, glm::vec3 color) {
         if (ImGui::Button(label, {-1.0F, 0.0F})) {
-          if (sky.useLocalTime) sky.timeOfDayHours = solarHour;
-          sky.setZenithColor(color, 0.25F);
+          sky.setZenithColorAtPaletteHour(color, 0.25F, solarHour);
         }
       };
       applyPreset("#8DA4BC | Cool blue-gray", render::srgbHexColor(0x8DA4BCU));
