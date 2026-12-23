@@ -42,7 +42,7 @@ int main() {
             "Color transition did not start from the active noon palette color.");
     sky.advanceTransition(1.0F);
     require(glm::length(sky.currentZenithColorSrgb() -
-              glm::mix(srgbHexColor(0x87CEEBU), srgbHexColor(0x00BFFFU), 0.5F)) < 1.0e-4F,
+              mixSrgbLinear(srgbHexColor(0x87CEEBU), srgbHexColor(0x00BFFFU), 0.5F)) < 1.0e-4F,
             "Color transition midpoint was incorrect.");
     sky.advanceTransition(1.0F);
     require(glm::length(sky.currentZenithColorSrgb() - srgbHexColor(0x00BFFFU)) < 1.0e-5F,
