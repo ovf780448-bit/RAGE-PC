@@ -19,16 +19,44 @@ struct LocalClockReading {
   int dateKey{0};
   int minuteOfDay{0};
   float hourOfDay{12.0F};
+  float utcOffsetHours{0.0F};
 };
+
+// Gregorian civil date to seconds since the Unix epoch. Keeping this local
+// avoids platform-specific tm_gmtoff and DST APIs on Windows and POSIX.
+[[nodiscard]] inline std::int64_t civilSeconds(const std::tm& value) noexcept {
+  int year = value.tm_year + 1900;
+  const unsigned month = static_cast<unsigned>(value.tm_mon + 1);
+  const unsigned day = static_cast<unsigned>(value.tm_mday);
+  year -= month <= 2U ? 1 : 0;
+  const int era = (year >= 0 ? year : year - 399) / 400;
+  const unsigned yearOfEra = static_cast<unsigned>(year - era * 400);
+  const unsigned adjustedMonth = month > 2U ? month - 3U : month + 9U;
+  const unsigned dayOfYear =
+    (153U * adjustedMonth + 2U) / 5U + day - 1U;
+  const unsigned dayOfEra = yearOfEra * 365U + yearOfEra / 4U -
+    yearOfEra / 100U + dayOfYear;
+  const std::int64_t days = static_cast<std::int64_t>(era) * 146097LL +
+    static_cast<std::int64_t>(dayOfEra) - 719468LL;
+  return days * 86400LL + static_cast<std::int64_t>(value.tm_hour) * 3600LL +
+    static_cast<std::int64_t>(value.tm_min) * 60LL + value.tm_sec;
+}
+
+[[nodiscard]] inline bool isLeapYear(int year) noexcept {
+  return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
 
 [[nodiscard]] inline LocalClockReading readLocalClock() noexcept {
   const auto now = std::chrono::system_clock::now();
   const std::time_t timestamp = std::chrono::system_clock::to_time_t(now);
   std::tm local{};
+  std::tm utc{};
 #if defined(_WIN32)
-  if (localtime_s(&local, &timestamp) != 0) return {};
+  if (localtime_s(&local, &timestamp) != 0 ||
+      gmtime_s(&utc, &timestamp) != 0) return {};
 #else
-  if (localtime_r(&timestamp, &local) == nullptr) return {};
+  if (localtime_r(&timestamp, &local) == nullptr ||
+      gmtime_r(&timestamp, &utc) == nullptr) return {};
 #endif
   LocalClockReading result;
   result.year = local.tm_year + 1900;
@@ -41,7 +69,71 @@ struct LocalClockReading {
   result.hourOfDay = static_cast<float>(result.hour) +
     static_cast<float>(result.minute) / 60.0F +
     static_cast<float>(result.second) / 3600.0F;
+  result.utcOffsetHours = static_cast<float>(
+    civilSeconds(local) - civilSeconds(utc)) / 3600.0F;
   return result;
+}
+
+struct SolarPosition {
+  float solarTimeHours{12.0F};
+  float solarElevationRadians{1.57079632679F};
+  float solarDeclinationRadians{0.0F};
+  float solarAzimuthRadians{0.0F};
+  float equationOfTimeMinutes{0.0F};
+};
+
+[[nodiscard]] inline SolarPosition calculateSolarPosition(
+    const LocalClockReading& clock, float latitudeDegrees,
+    float longitudeDegrees) noexcept {
+  constexpr float pi = 3.14159265358979323846F;
+  constexpr float degreesToRadians = pi / 180.0F;
+  const float latitude = std::clamp(
+    std::isfinite(latitudeDegrees) ? latitudeDegrees : 0.0F, -90.0F, 90.0F);
+  const float longitude = std::clamp(
+    std::isfinite(longitudeDegrees) ? longitudeDegrees : 0.0F, -180.0F, 180.0F);
+  const int yearDays = isLeapYear(clock.year) ? 366 : 365;
+  const float day = static_cast<float>(std::clamp(clock.dayOfYear, 0, yearDays - 1));
+  const float hour = std::isfinite(clock.hourOfDay)
+    ? std::clamp(clock.hourOfDay, 0.0F, 24.0F) : 12.0F;
+  const float gamma = (2.0F * pi / static_cast<float>(yearDays)) *
+    (day + (hour - 12.0F) / 24.0F);
+
+  const float equationOfTime = 229.18F * (
+    0.000075F + 0.001868F * std::cos(gamma) -
+    0.032077F * std::sin(gamma) -
+    0.014615F * std::cos(2.0F * gamma) -
+    0.040849F * std::sin(2.0F * gamma));
+  const float declination =
+    0.006918F - 0.399912F * std::cos(gamma) +
+    0.070257F * std::sin(gamma) - 0.006758F * std::cos(2.0F * gamma) +
+    0.000907F * std::sin(2.0F * gamma) - 0.002697F * std::cos(3.0F * gamma) +
+    0.001480F * std::sin(3.0F * gamma);
+
+  // NOAA true-solar-time correction: equation of time, east-positive longitude,
+  // and the operating system's current UTC offset (including daylight saving).
+  float trueSolarMinutes = hour * 60.0F + equationOfTime +
+    4.0F * longitude - 60.0F * clock.utcOffsetHours;
+  trueSolarMinutes = std::fmod(std::fmod(trueSolarMinutes, 1440.0F) + 1440.0F, 1440.0F);
+  const float hourAngle = (trueSolarMinutes / 4.0F - 180.0F) * degreesToRadians;
+  const float latitudeRadians = latitude * degreesToRadians;
+  const float cosZenith = std::clamp(
+    std::sin(latitudeRadians) * std::sin(declination) +
+    std::cos(latitudeRadians) * std::cos(declination) * std::cos(hourAngle),
+    -1.0F, 1.0F);
+
+  const float east = -std::cos(declination) * std::sin(hourAngle);
+  const float north = std::cos(latitudeRadians) * std::sin(declination) -
+    std::sin(latitudeRadians) * std::cos(declination) * std::cos(hourAngle);
+  float azimuth = std::atan2(east, north);
+  if (azimuth < 0.0F) azimuth += 2.0F * pi;
+
+  return {
+    trueSolarMinutes / 60.0F,
+    std::asin(cosZenith),
+    declination,
+    azimuth,
+    equationOfTime
+  };
 }
 
 [[nodiscard]] inline bool parseLocalTimeOfDay(std::string_view value,
@@ -162,6 +254,8 @@ struct SkySettings {
   glm::vec3 horizonColorSrgb{srgbHexColor(0xDFECF7U)};
   float timeOfDayHours{12.0F};
   float altitudeMeters{2.0F};
+  float latitudeDegrees{0.0F};
+  float longitudeDegrees{0.0F};
   float relativeHumidity{0.45F};
   float aerosolPollution{0.08F};
   glm::vec3 transitionStartSrgb{srgbHexColor(0x8DA4BCU)};
@@ -229,6 +323,8 @@ struct SkySettings {
   value.transitionTargetSrgb = sanitizeColor(value.transitionTargetSrgb, value.zenithColorSrgb);
   value.timeOfDayHours = std::fmod(std::fmod(finiteOr(value.timeOfDayHours, 12.0F), 24.0F) + 24.0F, 24.0F);
   value.altitudeMeters = std::clamp(finiteOr(value.altitudeMeters, 2.0F), 0.0F, 100000.0F);
+  value.latitudeDegrees = std::clamp(finiteOr(value.latitudeDegrees, 0.0F), -90.0F, 90.0F);
+  value.longitudeDegrees = std::clamp(finiteOr(value.longitudeDegrees, 0.0F), -180.0F, 180.0F);
   value.relativeHumidity = std::clamp(finiteOr(value.relativeHumidity, 0.45F), 0.0F, 1.0F);
   value.aerosolPollution = std::clamp(finiteOr(value.aerosolPollution, 0.08F), 0.0F, 1.0F);
   value.transitionDurationSeconds = std::clamp(finiteOr(value.transitionDurationSeconds, 0.0F), 0.0F, 86400.0F);
