@@ -163,6 +163,7 @@ float calculateDirectionalShadow(vec3 n,vec3 l){
 
 float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
                                      float receiverDistance) {
+  if (drawData.cameraForward.w < 0.5) return 0.0;
   vec4 positionRange = drawData.pointLightPositionRange[lightIndex];
   vec4 shadowSettings = drawData.pointLightShadowSettings[lightIndex];
   float farPlane = max(positionRange.w, 0.05);
