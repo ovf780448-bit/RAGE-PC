@@ -294,7 +294,7 @@ if(BUILD_TESTING)
   src/scripting/ScriptSystem.cpp
   src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
  target_include_directories(rage_script_runtime_tests PRIVATE src)
- target_link_libraries(rage_script_runtime_tests PRIVATE glm::glm nlohmann_json::nlohmann_json assimp::assimp rage_lua)
+ target_link_libraries(rage_script_runtime_tests PRIVATE glm::glm glfw nlohmann_json::nlohmann_json assimp::assimp rage_lua)
  if(MSVC)
   target_compile_options(rage_script_runtime_tests PRIVATE /W4 /permissive-)
  endif()
