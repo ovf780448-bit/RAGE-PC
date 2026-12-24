@@ -873,34 +873,55 @@ void ScriptSystem::synchronize(Scene& scene, const InputSystem* input) {
   }
   for (const auto id : remove) detach(id);
 
+  // Script callbacks may create or destroy scene entities. Iterate a stable ID
+  // snapshot and resolve each entity again after callbacks instead of retaining
+  // references/iterators into Scene::entities() across Lua execution.
+  std::vector<std::uint64_t> scriptedEntityIds;
+  scriptedEntityIds.reserve(scene.entities().size());
   for (const auto& entity : scene.entities()) {
-    if (!entity.script || entity.script->assetPath.empty()) continue;
-    const std::filesystem::path path = std::filesystem::u8path(entity.script->assetPath);
-    const auto found = scripts_.find(entity.id);
+    if (entity.script && !entity.script->assetPath.empty()) {
+      scriptedEntityIds.push_back(entity.id);
+    }
+  }
+
+  for (const std::uint64_t entityId : scriptedEntityIds) {
+    const Entity* entity = scene.findEntity(entityId);
+    if (!entity || !entity->script || entity->script->assetPath.empty()) continue;
+
+    // Copy component values before executing Lua: on_create can mutate the
+    // scene vector, including destroying this entity.
+    const std::string assetPath = entity->script->assetPath;
+    const bool componentEnabled = entity->script->enabled;
+    const std::filesystem::path scriptPath = std::filesystem::u8path(assetPath);
+    const auto found = scripts_.find(entityId);
     std::error_code timeError;
-    const auto timestamp = std::filesystem::last_write_time(path, timeError);
+    const auto timestamp = std::filesystem::last_write_time(scriptPath, timeError);
+    const std::string normalizedPath =
+      std::filesystem::absolute(scriptPath).lexically_normal().string();
     const bool pathChanged = found == scripts_.end() ||
-      found->second.status.assetPath != std::filesystem::absolute(path).lexically_normal().string();
+      found->second.status.assetPath != normalizedPath;
     const bool changedOnDisk = found != scripts_.end() && !timeError &&
       found->second.hasTimestamp && timestamp != found->second.lastWriteTime;
     const bool fileAppeared = found != scripts_.end() && !found->second.hasTimestamp && !timeError;
+
     if (pathChanged || changedOnDisk || fileAppeared) {
       std::string error;
-      if (!loadLua(entity.id, path, scene, &error)) {
-        auto& entry = scripts_[entity.id];
-        entry.status.entityId = entity.id;
-        entry.status.name = path.stem().string();
-        entry.status.assetPath = std::filesystem::absolute(path).lexically_normal().string();
-        entry.componentEnabled = entity.script->enabled;
+      if (!loadLua(entityId, scriptPath, scene, &error)) {
+        auto& entry = scripts_[entityId];
+        entry.status.entityId = entityId;
+        entry.status.name = scriptPath.stem().string();
+        entry.status.assetPath = normalizedPath;
+        entry.componentEnabled = componentEnabled;
         entry.lastWriteTime = timestamp;
         entry.hasTimestamp = !timeError;
         setError(entry, error);
       }
     }
-    if (const auto current = scripts_.find(entity.id); current != scripts_.end()) {
+
+    if (const auto current = scripts_.find(entityId); current != scripts_.end()) {
       if (current->second.context) current->second.context->input = input_;
-      if (current->second.componentEnabled != entity.script->enabled) {
-        setEnabled(entity.id, entity.script->enabled);
+      if (current->second.componentEnabled != componentEnabled) {
+        setEnabled(entityId, componentEnabled);
       }
     }
   }
