@@ -81,8 +81,8 @@ void Engine::run(){
     }
     entity->rigidBody->velocity=body->velocity;
    }
-   scripts_.synchronize(scene_);
-   scripts_.update(dt,scene_);
+   scripts_.synchronize(scene_, &input_);
+   scripts_.update(dt,scene_, &input_);
   }
   }
   graphics_.beginEditorFrame();

@@ -6,11 +6,20 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 struct lua_State;
 
 namespace rage {
 class Scene;
+class InputSystem;
+
+struct ScriptLogEntry {
+  std::uint64_t sequence{0};
+  std::uint64_t entityId{0};
+  std::string level;
+  std::string message;
+};
 
 class NativeScript {
 public:
@@ -42,9 +51,12 @@ public:
   bool reloadLua(std::uint64_t entityId, Scene& scene, std::string* error = nullptr);
   bool setEnabled(std::uint64_t entityId, bool enabled);
   bool detach(std::uint64_t entityId);
-  void synchronize(Scene& scene);
+  void synchronize(Scene& scene, const InputSystem* input = nullptr);
   void update(float deltaSeconds);
-  void update(float deltaSeconds, Scene& scene);
+  void update(float deltaSeconds, Scene& scene, const InputSystem* input = nullptr);
+  void writeLog(std::uint64_t entityId, std::string level, std::string message);
+  void clearLogs() noexcept { logs_.clear(); }
+  [[nodiscard]] const std::vector<ScriptLogEntry>& logs() const noexcept { return logs_; }
 
   [[nodiscard]] bool contains(std::uint64_t entityId) const;
   [[nodiscard]] const ScriptStatus* status(std::uint64_t entityId) const;
@@ -77,6 +89,9 @@ private:
   void setError(Entry& entry, std::string error);
 
   std::map<std::uint64_t, Entry> scripts_;
+  const InputSystem* input_{nullptr};
+  std::vector<ScriptLogEntry> logs_;
+  std::uint64_t nextLogSequence_{1};
 };
 
 } // namespace rage

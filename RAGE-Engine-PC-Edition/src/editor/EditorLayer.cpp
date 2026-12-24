@@ -568,6 +568,7 @@ void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio,
   renderContentBrowser(scene, left, display.y - bottom, viewportWidth, bottom);
   if (uiDesignerVisible_) renderUiDesigner();
   if (scriptEditorVisible_) renderScriptEditor(scene, scripts);
+  if (scriptConsoleVisible_) renderScriptConsole(scripts);
   ImGui::Render();
 }
 
@@ -1036,6 +1037,8 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       if (ImGui::MenuItem("UI Designer")) uiDesignerVisible_ = true;
       if (ImGui::MenuItem("Lua Script Editor", nullptr, scriptEditorVisible_))
         scriptEditorVisible_ = true;
+      if (ImGui::MenuItem("Script Console", nullptr, scriptConsoleVisible_))
+        scriptConsoleVisible_ = true;
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
@@ -1219,15 +1222,25 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
               }
               std::ofstream output(path, std::ios::binary | std::ios::trunc);
               output << "-- RAGE Engine Lua 5.4 behaviour\n"
-                        "-- Available API: rage.log, rage.delta_time(), rage.entity.*\n\n"
+                        "-- WASD moves this entity. Add this component to a scene object.\n"
+                        "-- Docs: docs/SCRIPTING_GUIDE.md\n\n"
+                        "local moveSpeed = 4.0\n\n"
                         "function on_create()\n"
-                        "    rage.log(\"Created: \" .. rage.entity.get_name())\n"
+                        "    rage.log(\"INFO\", \"Created behaviour: \" .. rage.entity.get_name())\n"
                         "end\n\n"
                         "function on_update(dt)\n"
-                        "    -- Example: rage.entity.translate(0, 0, 1.0 * dt)\n"
+                        "    local x, y, z = 0.0, 0.0, 0.0\n"
+                        "    if rage.input.key_down(rage.input.KEY_W) then z = z - 1.0 end\n"
+                        "    if rage.input.key_down(rage.input.KEY_S) then z = z + 1.0 end\n"
+                        "    if rage.input.key_down(rage.input.KEY_A) then x = x - 1.0 end\n"
+                        "    if rage.input.key_down(rage.input.KEY_D) then x = x + 1.0 end\n"
+                        "    local length = math.sqrt(x*x + z*z)\n"
+                        "    if length > 0.0 then\n"
+                        "        rage.entity.translate((x/length)*moveSpeed*dt, y, (z/length)*moveSpeed*dt)\n"
+                        "    end\n"
                         "end\n\n"
                         "function on_destroy()\n"
-                        "    rage.log(\"Destroyed: \" .. rage.entity.get_name())\n"
+                        "    rage.log(\"INFO\", \"Destroyed behaviour: \" .. rage.entity.get_name())\n"
                         "end\n";
               if (!output) throw std::runtime_error("Could not write Lua script file.");
               scriptTarget->script.emplace();
@@ -1316,6 +1329,9 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
       ImGui::BulletText("rage.entity.get_position() / set_position(x,y,z)");
       ImGui::BulletText("rage.entity.translate(x,y,z) / set_rotation(x,y,z)");
       ImGui::BulletText("rage.entity.set_scale(x,y,z) / get_name()");
+      ImGui::BulletText("rage.input.key_down(KEY_W), mouse_*(), gamepad_*()");
+      ImGui::BulletText("rage.scene.create_entity(name) / destroy_entity(id)");
+      ImGui::BulletText("rage.time.delta_time() / elapsed_seconds() / frame_index()");
       ImGui::BulletText("rage.delta_time() / rage.log(message)");
       ImGui::TextWrapped("Each entity runs in an independent Lua state. Standard file, OS, package and debug libraries are disabled; callbacks have an instruction budget.");
       ImGui::EndTabItem();
@@ -2901,6 +2917,35 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
   ImGui::SameLine();
   if (ImGui::Button("CLOSE")) scriptEditorVisible_ = false;
   if (!scriptEditorStatus_.empty()) ImGui::TextWrapped("%s", scriptEditorStatus_.c_str());
+  ImGui::End();
+}
+
+void EditorLayer::renderScriptConsole(ScriptSystem& scripts) {
+  ImGui::SetNextWindowSize({720.0F, 300.0F}, ImGuiCond_FirstUseEver);
+  if (!ImGui::Begin("RAGE Script Console", &scriptConsoleVisible_, ImGuiWindowFlags_NoCollapse)) {
+    ImGui::End();
+    return;
+  }
+  const auto& entries = scripts.logs();
+  if (ImGui::Button("CLEAR OUTPUT")) scripts.clearLogs();
+  ImGui::SameLine();
+  ImGui::TextDisabled("%zu / 500 messages", entries.size());
+  ImGui::Separator();
+  if (ImGui::BeginChild("RageScriptOutput", {0.0F, 0.0F}, true)) {
+    if (entries.empty()) {
+      ImGui::TextDisabled("No script output yet. Use rage.log(message) or run a Lua behaviour.");
+    } else {
+      for (const auto& entry : entries) {
+        const ImVec4 color = entry.level == "ERROR" ? ImVec4(1.0F, 0.38F, 0.32F, 1.0F) :
+          entry.level == "WARN" || entry.level == "WARNING" ? ImVec4(1.0F, 0.76F, 0.30F, 1.0F) :
+          ImVec4(0.72F, 0.82F, 0.94F, 1.0F);
+        ImGui::TextColored(color, "[%s] [Entity %llu] %s", entry.level.c_str(),
+          static_cast<unsigned long long>(entry.entityId), entry.message.c_str());
+      }
+      if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 8.0F) ImGui::SetScrollHereY(1.0F);
+    }
+  }
+  ImGui::EndChild();
   ImGui::End();
 }
 

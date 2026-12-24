@@ -57,6 +57,7 @@ private:
   void renderUiDesigner();
   void renderHierarchy(Scene&, AudioSystem&, ScriptSystem&, float, float);
   void renderScriptEditor(Scene&, ScriptSystem&);
+  void renderScriptConsole(ScriptSystem&);
   void renderInspector(Scene&, float, float, float);
   void renderViewport(Scene&, const Camera&, float, float, float, float);
   void renderContentBrowser(Scene&, float, float, float, float);
@@ -94,6 +95,7 @@ private:
   std::filesystem::path scriptEditorPath_;
   std::string scriptEditorStatus_;
   bool scriptEditorVisible_{false};
+  bool scriptConsoleVisible_{false};
   bool uiDesignerVisible_{false};
   bool uiDesignerDragging_{false};
   bool uiGridSnap_{true};

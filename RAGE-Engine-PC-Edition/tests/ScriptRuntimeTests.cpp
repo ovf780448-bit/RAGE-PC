@@ -27,6 +27,16 @@ int main() {
                 "  rage.entity.apply_impulse(2.0, 0.0, 0.0)\n"
                 "  local found = rage.scene.find_by_name(rage.entity.get_name())\n"
                 "  assert(found ~= nil and rage.scene.exists(found))\n"
+                "  assert(rage.entity.get_id() ~= nil)\n"
+                "  local spawned = rage.scene.create_entity('Runtime Spawn')\n"
+                "  assert(spawned ~= nil and rage.scene.exists(spawned))\n"
+                "  assert(rage.scene.find_by_name('Runtime Spawn') == spawned)\n"
+                "  assert(rage.scene.destroy_entity(spawned))\n"
+                "  assert(not rage.scene.exists(spawned))\n"
+                "  assert(rage.input.key_down(rage.input.KEY_W) == false)\n"
+                "  assert(rage.time.frame_index() == 0 and rage.time.elapsed_seconds() == 0)\n"
+                "  assert(rage.math.lerp(0.0, 10.0, 0.5) == 5.0)\n"
+                "  rage.log('INFO', 'Gameplay API initialized')\n"
                 "  assert(rage.math.clamp(5.0, 0.0, 1.0) == 1.0)\n"
                 "  rage.sky.use_time_palette(false)\n"
                 "  rage.sky.set_zenith_color('#00BFFF', 0.0)\n"
@@ -60,6 +70,8 @@ int main() {
       throw std::runtime_error(status?status->lastError:"Lua script wasn't loaded.");
     if(std::abs(scene.findEntity(entityId)->transform.position.x-1.0F)>1.0e-4F)
       throw std::runtime_error("Lua on_create did not update its entity.");
+    if (scripts.logs().empty() || scripts.logs().back().message != "Gameplay API initialized")
+      throw std::runtime_error("Lua log messages were not captured for the script console.");
     if(std::abs(scene.findEntity(entityId)->transform.scale.x-2.0F)>1.0e-4F ||
        scene.findEntity(entityId)->visible)
       throw std::runtime_error("Lua scale or visibility API failed.");
