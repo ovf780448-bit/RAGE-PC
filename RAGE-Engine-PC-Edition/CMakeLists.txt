@@ -291,7 +291,7 @@ if(BUILD_TESTING)
 
  add_executable(rage_script_runtime_tests
   tests/ScriptRuntimeTests.cpp
-  src/scripting/ScriptSystem.cpp
+  src/scripting/ScriptSystem.cpp src/platform/InputSystem.cpp
   src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
  target_include_directories(rage_script_runtime_tests PRIVATE src)
  target_link_libraries(rage_script_runtime_tests PRIVATE glm::glm glfw nlohmann_json::nlohmann_json assimp::assimp rage_lua)
@@ -305,7 +305,7 @@ if(BUILD_TESTING)
   src/core/Time.cpp src/core/JobSystem.cpp src/core/InputReplay.cpp
   src/debug/Profiler.cpp src/localization/Localization.cpp
   src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
-  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp
+  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp src/platform/InputSystem.cpp
   src/resources/ResourceManager.cpp src/assets/AssetCooker.cpp src/ui/UiSystem.cpp)
  target_include_directories(rage_foundation_tests PRIVATE src)
  target_sources(rage_foundation_tests PRIVATE src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
