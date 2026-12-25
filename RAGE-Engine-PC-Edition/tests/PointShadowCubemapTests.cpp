@@ -152,26 +152,31 @@ int main() {
   // the canonical face boundary but remains inside the two-texel overlap.
   const float edgeSlope = pointShadowGuardBandSlope(1024U);
   const float edgeOutside = edgeSlope * 0.25F;
-  const std::array<glm::vec2, 4> outsideEdges{{
-    {-edgeOutside, 0.37F}, {1.0F + edgeOutside, 0.37F},
-    {0.37F, -edgeOutside}, {0.37F, 1.0F + edgeOutside}
+  constexpr std::array<float, 5> edgePositions{{
+    0.05F, 0.25F, 0.50F, 0.75F, 0.95F
   }};
   for (const auto face : faces) {
-    for (const auto& outsideUv : outsideEdges) {
-      const glm::vec3 direction = pointShadowDirectionFromFaceUv(face, outsideUv);
-      const auto selectedFace = pointShadowProjectDirection(direction);
-      const auto sourceProjection = pointShadowProjectDirectionToFace(direction, face);
-      const auto sourceGuarded = pointShadowGuardedFaceUv(sourceProjection.uv, 1024U);
-      const auto selectedGuarded = pointShadowGuardedFaceUv(selectedFace.uv, 1024U);
-      require(selectedFace.face != face,
-              "Every oriented edge probe must select the adjacent cube face.");
-      require(sourceGuarded.x >= 0.0F && sourceGuarded.x <= 1.0F &&
-              sourceGuarded.y >= 0.0F && sourceGuarded.y <= 1.0F &&
-              selectedGuarded.x >= 0.0F && selectedGuarded.x <= 1.0F &&
-              selectedGuarded.y >= 0.0F && selectedGuarded.y <= 1.0F,
-              "Both face projections must keep shared-edge rays inside the guard band.");
-      verifyFaceProjection(face, direction);
-      verifyFaceProjection(selectedFace.face, direction);
+    for (const float alongEdge : edgePositions) {
+      const std::array<glm::vec2, 4> outsideEdges{{
+        {-edgeOutside, alongEdge}, {1.0F + edgeOutside, alongEdge},
+        {alongEdge, -edgeOutside}, {alongEdge, 1.0F + edgeOutside}
+      }};
+      for (const auto& outsideUv : outsideEdges) {
+        const glm::vec3 direction = pointShadowDirectionFromFaceUv(face, outsideUv);
+        const auto selectedFace = pointShadowProjectDirection(direction);
+        const auto sourceProjection = pointShadowProjectDirectionToFace(direction, face);
+        const auto sourceGuarded = pointShadowGuardedFaceUv(sourceProjection.uv, 1024U);
+        const auto selectedGuarded = pointShadowGuardedFaceUv(selectedFace.uv, 1024U);
+        require(selectedFace.face != face,
+                "Every oriented edge probe must select the adjacent cube face.");
+        require(sourceGuarded.x >= 0.0F && sourceGuarded.x <= 1.0F &&
+                sourceGuarded.y >= 0.0F && sourceGuarded.y <= 1.0F &&
+                selectedGuarded.x >= 0.0F && selectedGuarded.x <= 1.0F &&
+                selectedGuarded.y >= 0.0F && selectedGuarded.y <= 1.0F,
+                "Both face projections must keep shared-edge rays inside the guard band.");
+        verifyFaceProjection(face, direction);
+        verifyFaceProjection(selectedFace.face, direction);
+      }
     }
   }
 
