@@ -32,7 +32,7 @@ layout(set=0,binding=7) uniform samplerCube environmentMap;
 layout(set=0,binding=8) uniform samplerCube irradianceMap;
 layout(set=0,binding=9) uniform samplerCube prefilteredEnvironmentMap;
 layout(set=0,binding=10) uniform sampler2D brdfIntegrationLut;
-layout(set=0,binding=11) uniform samplerCubeArray pointShadowMap;
+layout(set=0,binding=11) uniform sampler2DArray pointShadowMap;
 const float PI=3.14159265359;
 float distributionGGX(vec3 n,vec3 h,float r){float a=r*r;float a2=a*a;float nh=max(dot(n,h),0.0);float d=nh*nh*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
 float geometrySchlickGGX(float nv,float r){float k=(r+1.0)*(r+1.0)/8.0;return nv/max(nv*(1.0-k)+k,0.0001);}
@@ -161,8 +161,85 @@ float calculateDirectionalShadow(vec3 n,vec3 l){
   return 0.0;
 }
 
+int pointShadowFaceForAxis(vec3 direction, int axis) {
+  float component = direction[axis];
+  if (axis == 0) return component >= 0.0 ? 0 : 1;
+  if (axis == 1) return component >= 0.0 ? 2 : 3;
+  return component >= 0.0 ? 4 : 5;
+}
+
+float samplePointShadowFaceDepth(vec3 direction, int lightIndex, int face,
+                                 float resolution, float guardTexels) {
+  vec2 faceUv;
+  float majorAxis;
+  if (face == 0) {
+    majorAxis = max(direction.x, 1.0e-7);
+    faceUv = vec2(-direction.z / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  } else if (face == 1) {
+    majorAxis = max(-direction.x, 1.0e-7);
+    faceUv = vec2(direction.z / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  } else if (face == 2) {
+    majorAxis = max(direction.y, 1.0e-7);
+    faceUv = vec2(direction.x / majorAxis, direction.z / majorAxis) * 0.5 + 0.5;
+  } else if (face == 3) {
+    majorAxis = max(-direction.y, 1.0e-7);
+    faceUv = vec2(direction.x / majorAxis, -direction.z / majorAxis) * 0.5 + 0.5;
+  } else if (face == 4) {
+    majorAxis = max(direction.z, 1.0e-7);
+    faceUv = vec2(direction.x / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  } else {
+    majorAxis = max(-direction.z, 1.0e-7);
+    faceUv = vec2(-direction.x / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  }
+
+  float guardScale = 1.0 + (2.0 * guardTexels) / resolution;
+  vec2 guardedUv = vec2(0.5) + (faceUv - vec2(0.5)) / guardScale;
+  float layer = float(lightIndex * 6 + face);
+  return texture(pointShadowMap, vec3(guardedUv, layer)).r;
+}
+
+float samplePointShadowDepth(vec3 direction, int lightIndex) {
+  vec3 magnitude = abs(direction);
+  int majorAxis = 0;
+  if (magnitude.y > magnitude.x) majorAxis = 1;
+  if (magnitude.z > magnitude[majorAxis]) majorAxis = 2;
+
+  int secondAxis;
+  if (majorAxis == 0) secondAxis = magnitude.y >= magnitude.z ? 1 : 2;
+  else if (majorAxis == 1) secondAxis = magnitude.x >= magnitude.z ? 0 : 2;
+  else secondAxis = magnitude.x >= magnitude.y ? 0 : 1;
+  int thirdAxis = 3 - majorAxis - secondAxis;
+
+  float resolution = max(drawData.pointLightInfo.y, 1.0);
+  float guardTexels = clamp(drawData.pointLightInfo.z, 0.0, 8.0);
+  float guardSlope = (2.0 * guardTexels) / resolution;
+  float majorMagnitude = magnitude[majorAxis];
+  float secondMagnitude = magnitude[secondAxis];
+  float thirdMagnitude = magnitude[thirdAxis];
+
+  float depth = samplePointShadowFaceDepth(
+    direction, lightIndex, pointShadowFaceForAxis(direction, majorAxis),
+    resolution, guardTexels);
+
+  // Rays in the overlap are stored by both face cameras. Taking the closest
+  // radial blocker from those copies avoids a bright leak if one border is sparse.
+  if (secondMagnitude > 1.0e-7 &&
+      majorMagnitude / secondMagnitude - 1.0 <= guardSlope + 1.0e-6) {
+    depth = min(depth, samplePointShadowFaceDepth(
+      direction, lightIndex, pointShadowFaceForAxis(direction, secondAxis),
+      resolution, guardTexels));
+  }
+  if (thirdMagnitude > 1.0e-7 &&
+      majorMagnitude / thirdMagnitude - 1.0 <= guardSlope + 1.0e-6) {
+    depth = min(depth, samplePointShadowFaceDepth(
+      direction, lightIndex, pointShadowFaceForAxis(direction, thirdAxis),
+      resolution, guardTexels));
+  }
+  return depth;
+}
+
 float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
-                                     float receiverDistance) {
+                                      float receiverDistance) {
   if (drawData.cameraForward.w < 0.5) return 0.0;
   vec4 positionRange = drawData.pointLightPositionRange[lightIndex];
   vec4 shadowSettings = drawData.pointLightShadowSettings[lightIndex];
@@ -175,12 +252,15 @@ float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
   if (directionLengthSquared < 1.0e-8) return 0.0;
   vec3 direction = lightToReceiver * inversesqrt(directionLengthSquared);
 
-  // The tangent frame is built in direction space, so a Poisson tap that crosses
-  // an edge or corner is re-addressed by the cube sampler on the adjacent face.
-  vec3 referenceAxis = abs(direction.y) < 0.999
-    ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-  vec3 tangent = normalize(cross(referenceAxis, direction));
-  vec3 bitangent = normalize(cross(direction, tangent));
+  // A Frisvad frame avoids a pole threshold that would abruptly rotate the
+  // Poisson pattern when the receiver direction crosses the old Y-axis cutoff.
+  float signY = direction.y >= 0.0 ? 1.0 : -1.0;
+  float a = -1.0 / (signY + direction.y);
+  float b = direction.x * direction.z * a;
+  vec3 tangent = vec3(1.0 + signY * direction.x * direction.x * a,
+                     signY * b, -signY * direction.x);
+  vec3 bitangent = vec3(b, signY + direction.z * direction.z * a,
+                        -direction.z);
 
   float resolution = max(drawData.pointLightInfo.y, 1.0);
   float radiusTexels = clamp(shadowSettings.z, 0.0, 8.0);
@@ -199,8 +279,7 @@ float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
     vec2 poisson = SHADOW_POISSON[sampleIndex];
     vec3 offset = tangent * poisson.x + bitangent * poisson.y;
     vec3 sampleDirection = normalize(direction + offset * tan(angularRadius));
-    float storedRadialDepth = texture(
-      pointShadowMap, vec4(sampleDirection, float(lightIndex))).r;
+    float storedRadialDepth = samplePointShadowDepth(sampleDirection, lightIndex);
     float weight = 1.0 - smoothstep(0.75, 1.0, length(poisson)) * 0.25;
     occlusion += (receiverDepth - normalizedBias > storedRadialDepth ? 1.0 : 0.0) * weight;
     totalWeight += weight;
