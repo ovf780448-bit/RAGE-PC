@@ -59,7 +59,7 @@ int main() {
       const glm::mat4 view = glm::lookAt(glm::vec3(0.0F),
         basis.direction, basis.up);
       const glm::mat4 projectionMatrix = glm::perspective(
-        glm::radians(90.0F), 1.0F, 0.05F, 100.0F);
+        pointShadowFaceFieldOfViewRadians(1024U), 1.0F, 0.05F, 100.0F);
       const glm::vec4 clip = projectionMatrix * view * glm::vec4(direction, 1.0F);
       const glm::vec2 framebufferUv = glm::vec2(clip) / clip.w * 0.5F + 0.5F;
       const glm::vec2 guardedUv = pointShadowGuardedFaceUv(uv, 1024U);
