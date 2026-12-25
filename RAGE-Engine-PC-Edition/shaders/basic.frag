@@ -198,7 +198,8 @@ float samplePointShadowFaceDepth(vec3 direction, int lightIndex, int face,
   return texture(pointShadowMap, vec3(guardedUv, layer)).r;
 }
 
-float samplePointShadowDepth(vec3 direction, int lightIndex) {
+float samplePointShadowOcclusion(vec3 direction, int lightIndex,
+                                   float receiverDepth, float normalizedBias) {
   vec3 magnitude = abs(direction);
   int majorAxis = 0;
   if (magnitude.y > magnitude.x) majorAxis = 1;
@@ -212,30 +213,44 @@ float samplePointShadowDepth(vec3 direction, int lightIndex) {
 
   float resolution = max(drawData.pointLightInfo.y, 1.0);
   float guardTexels = clamp(drawData.pointLightInfo.z, 0.0, 8.0);
-  float guardSlope = (2.0 * guardTexels) / resolution;
+  float guardSlope = max((2.0 * guardTexels) / resolution, 1.0e-6);
   float majorMagnitude = magnitude[majorAxis];
   float secondMagnitude = magnitude[secondAxis];
   float thirdMagnitude = magnitude[thirdAxis];
 
-  float depth = samplePointShadowFaceDepth(
+  float primaryDepth = samplePointShadowFaceDepth(
     direction, lightIndex, pointShadowFaceForAxis(direction, majorAxis),
     resolution, guardTexels);
+  float visibility = receiverDepth - normalizedBias > primaryDepth ? 1.0 : 0.0;
 
-  // Rays in the overlap are stored by both face cameras. Taking the closest
-  // radial blocker from those copies avoids a bright leak if one border is sparse.
-  if (secondMagnitude > 1.0e-7 &&
-      majorMagnitude / secondMagnitude - 1.0 <= guardSlope + 1.0e-6) {
-    depth = min(depth, samplePointShadowFaceDepth(
-      direction, lightIndex, pointShadowFaceForAxis(direction, secondAxis),
-      resolution, guardTexels));
+  // Blend the secondary and tertiary face comparisons smoothly across the
+  // overlap. The OR is conservative near the seam, while the smooth weight
+  // prevents a hard change when a ray enters or leaves the guard band.
+  if (secondMagnitude > 1.0e-7) {
+    float edgeDistance = majorMagnitude / secondMagnitude - 1.0;
+    if (edgeDistance <= guardSlope + 1.0e-6) {
+      float adjacentDepth = samplePointShadowFaceDepth(
+        direction, lightIndex, pointShadowFaceForAxis(direction, secondAxis),
+        resolution, guardTexels);
+      float adjacentOcclusion =
+        receiverDepth - normalizedBias > adjacentDepth ? 1.0 : 0.0;
+      float overlapWeight = 1.0 - smoothstep(0.0, guardSlope, edgeDistance);
+      visibility = mix(visibility, max(visibility, adjacentOcclusion), overlapWeight);
+    }
   }
-  if (thirdMagnitude > 1.0e-7 &&
-      majorMagnitude / thirdMagnitude - 1.0 <= guardSlope + 1.0e-6) {
-    depth = min(depth, samplePointShadowFaceDepth(
-      direction, lightIndex, pointShadowFaceForAxis(direction, thirdAxis),
-      resolution, guardTexels));
+  if (thirdMagnitude > 1.0e-7) {
+    float edgeDistance = majorMagnitude / thirdMagnitude - 1.0;
+    if (edgeDistance <= guardSlope + 1.0e-6) {
+      float adjacentDepth = samplePointShadowFaceDepth(
+        direction, lightIndex, pointShadowFaceForAxis(direction, thirdAxis),
+        resolution, guardTexels);
+      float adjacentOcclusion =
+        receiverDepth - normalizedBias > adjacentDepth ? 1.0 : 0.0;
+      float overlapWeight = 1.0 - smoothstep(0.0, guardSlope, edgeDistance);
+      visibility = mix(visibility, max(visibility, adjacentOcclusion), overlapWeight);
+    }
   }
-  return depth;
+  return clamp(visibility, 0.0, 1.0);
 }
 
 float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
@@ -286,9 +301,10 @@ float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
     vec2 poisson = SHADOW_POISSON[sampleIndex];
     vec3 offset = tangent * poisson.x + bitangent * poisson.y;
     vec3 sampleDirection = normalize(direction + offset * tan(angularRadius));
-    float storedRadialDepth = samplePointShadowDepth(sampleDirection, lightIndex);
+    float tapOcclusion = samplePointShadowOcclusion(
+      sampleDirection, lightIndex, receiverDepth, normalizedBias);
     float weight = 1.0 - smoothstep(0.75, 1.0, length(poisson)) * 0.25;
-    occlusion += (receiverDepth - normalizedBias > storedRadialDepth ? 1.0 : 0.0) * weight;
+    occlusion += tapOcclusion * weight;
     totalWeight += weight;
   }
   return clamp(occlusion / max(totalWeight, 0.0001), 0.0, 1.0);
