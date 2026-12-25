@@ -252,15 +252,22 @@ float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
   if (directionLengthSquared < 1.0e-8) return 0.0;
   vec3 direction = lightToReceiver * inversesqrt(directionLengthSquared);
 
-  // A Frisvad frame avoids a pole threshold that would abruptly rotate the
-  // Poisson pattern when the receiver direction crosses the old Y-axis cutoff.
-  float signY = direction.y >= 0.0 ? 1.0 : -1.0;
-  float a = -1.0 / (signY + direction.y);
-  float b = direction.x * direction.z * a;
-  vec3 tangent = vec3(1.0 + signY * direction.x * direction.x * a,
-                     signY * b, -signY * direction.x);
-  vec3 bitangent = vec3(b, signY + direction.z * direction.z * a,
-                        -direction.z);
+  // Frisvad's frame removes the old abrupt switch near the +/-Y poles.
+  // Only the -Z singular point uses a finite fallback frame.
+  vec3 tangent;
+  vec3 bitangent;
+  if (direction.z < -0.9999999) {
+    tangent = vec3(0.0, -1.0, 0.0);
+    bitangent = vec3(-1.0, 0.0, 0.0);
+  } else {
+    float a = 1.0 / (1.0 + direction.z);
+    float b = -direction.x * direction.y * a;
+    tangent = normalize(vec3(1.0 - direction.x * direction.x * a,
+                             b, -direction.x));
+    bitangent = normalize(vec3(b,
+                               1.0 - direction.y * direction.y * a,
+                               -direction.y));
+  }
 
   float resolution = max(drawData.pointLightInfo.y, 1.0);
   float radiusTexels = clamp(shadowSettings.z, 0.0, 8.0);
