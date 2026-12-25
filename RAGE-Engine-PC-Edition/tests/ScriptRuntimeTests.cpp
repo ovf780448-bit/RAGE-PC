@@ -94,13 +94,19 @@ int main() {
     if(std::abs(scene.findEntity(entityId)->transform.position.x-1.25F)>1.0e-4F)
       throw std::runtime_error("Lua on_update did not receive delta time.");
 
-    entity.script->enabled=false;
+    auto* scriptedEntity = scene.findEntity(entityId);
+    if (!scriptedEntity || !scriptedEntity->script)
+      throw std::runtime_error("Scripted entity disappeared after Lua scene mutations.");
+    scriptedEntity->script->enabled = false;
     scripts.synchronize(scene);
     scripts.update(0.25F,scene);
     if(std::abs(scene.findEntity(entityId)->transform.position.x-1.25F)>1.0e-4F)
       throw std::runtime_error("Disabled Lua component still updated.");
 
-    entity.script->enabled=true;
+    scriptedEntity = scene.findEntity(entityId);
+    if (!scriptedEntity || !scriptedEntity->script)
+      throw std::runtime_error("Scripted entity disappeared before Lua re-enable.");
+    scriptedEntity->script->enabled = true;
     scripts.synchronize(scene);
     scripts.update(0.25F,scene);
     if(std::abs(scene.findEntity(entityId)->transform.position.x-1.50F)>1.0e-4F)
