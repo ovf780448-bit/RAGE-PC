@@ -68,6 +68,34 @@ int main() {
     }
   }
 
+  // Frisvad's frame must remain orthonormal and stable around the old +/-Y cutoff.
+  for (const float poleSign : {-1.0F, 1.0F}) {
+    const glm::vec3 below = safePointShadowDirection({
+      std::sqrt(1.0F - 0.998999F * 0.998999F - 0.01F * 0.01F),
+      poleSign * 0.998999F, 0.01F
+    });
+    const glm::vec3 above = safePointShadowDirection({
+      std::sqrt(1.0F - 0.999001F * 0.999001F - 0.01F * 0.01F),
+      poleSign * 0.999001F, 0.01F
+    });
+    const auto frameBelow = pointShadowTangentFrame(below);
+    const auto frameAbove = pointShadowTangentFrame(above);
+    require(near(glm::length(frameBelow.tangent), 1.0F) &&
+            near(glm::length(frameBelow.bitangent), 1.0F) &&
+            std::abs(glm::dot(frameBelow.tangent, below)) < 1.0e-4F &&
+            std::abs(glm::dot(frameBelow.bitangent, below)) < 1.0e-4F &&
+            std::abs(glm::dot(frameBelow.tangent, frameBelow.bitangent)) < 1.0e-4F,
+            "Point-shadow tangent frames must be orthonormal near both Y poles.");
+    require(glm::dot(frameBelow.tangent, frameAbove.tangent) > 0.999F &&
+            glm::dot(frameBelow.bitangent, frameAbove.bitangent) > 0.999F,
+            "Crossing the old Y-pole threshold must not rotate the Poisson frame abruptly.");
+  }
+  const auto southPoleFrame = pointShadowTangentFrame({0.0F, 0.0F, -1.0F});
+  require(std::isfinite(southPoleFrame.tangent.x) &&
+          std::isfinite(southPoleFrame.bitangent.z) &&
+          std::abs(glm::dot(southPoleFrame.tangent, southPoleFrame.bitangent)) < 1.0e-4F,
+          "The tangent-frame singular pole must use a finite orthogonal fallback.");
+
   // A filter tap just outside +X's right edge must naturally land on -Z.
   const glm::vec3 positiveXEdge =
     pointShadowDirectionFromFaceUv(PointShadowCubeFace::PositiveX, {0.995F, 0.5F});
