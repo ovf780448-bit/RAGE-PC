@@ -449,13 +449,10 @@ bool VulkanContext::selectPhysicalDevice() {
 
   for (const auto candidate : devices) {
     if (!supportsSwapchain(candidate)) continue;
-    VkPhysicalDeviceFeatures candidateFeatures{};
     VkPhysicalDeviceProperties candidateProperties{};
-    vkGetPhysicalDeviceFeatures(candidate, &candidateFeatures);
     vkGetPhysicalDeviceProperties(candidate, &candidateProperties);
-    if (candidateFeatures.imageCubeArray != VK_TRUE ||
-        candidateProperties.limits.maxImageArrayLayers < kPointShadowLayerCount ||
-        candidateProperties.limits.maxImageDimensionCube < kPointShadowResolution) continue;
+    if (candidateProperties.limits.maxImageArrayLayers < kPointShadowLayerCount ||
+        candidateProperties.limits.maxImageDimension2D < kPointShadowResolution) continue;
     const auto support = querySwapchainSupport(candidate, surface_);
     if (support.formats.empty() || support.presentModes.empty()) continue;
 
@@ -514,7 +511,6 @@ bool VulkanContext::createLogicalDevice() {
   }
 
   VkPhysicalDeviceFeatures features{};
-  features.imageCubeArray = VK_TRUE;
   VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
   info.queueCreateInfoCount = static_cast<std::uint32_t>(queues.size());
   info.pQueueCreateInfos = queues.data();
@@ -1670,7 +1666,7 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
   data.pointLightInfo = {
     static_cast<float>(pointLightCount_),
     static_cast<float>(kPointShadowResolution),
-    0.0F, 0.0F
+    static_cast<float>(render::kPointShadowGuardBandTexels), 0.0F
   };
   for (std::uint32_t lightIndex = 0; lightIndex < pointLightCount_; ++lightIndex) {
     const auto& light = pointLights_[lightIndex];
@@ -2986,7 +2982,8 @@ bool VulkanContext::createPointShadowResources() {
   if (depthFormat_ == VK_FORMAT_UNDEFINED) return false;
 
   VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-  image.flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+  // Faces are stored as a 2D array so we can address overlap texels explicitly.
+  image.flags = 0;
   image.imageType = VK_IMAGE_TYPE_2D;
   image.extent = {kPointShadowResolution, kPointShadowResolution, 1};
   image.mipLevels = 1;
@@ -3016,17 +3013,17 @@ bool VulkanContext::createPointShadowResources() {
       !checkVk(vkBindImageMemory(device_, pointShadowImage_, pointShadowImageMemory_, 0),
                "vkBindImageMemory(point shadow cube array)")) return false;
 
-  VkImageViewCreateInfo cubeArrayView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-  cubeArrayView.image = pointShadowImage_;
-  cubeArrayView.viewType = VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
-  cubeArrayView.format = depthFormat_;
-  cubeArrayView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-  cubeArrayView.subresourceRange.baseMipLevel = 0;
-  cubeArrayView.subresourceRange.levelCount = 1;
-  cubeArrayView.subresourceRange.baseArrayLayer = 0;
-  cubeArrayView.subresourceRange.layerCount = kPointShadowLayerCount;
-  if (!checkVk(vkCreateImageView(device_, &cubeArrayView, nullptr, &pointShadowImageView_),
-               "vkCreateImageView(point shadow cube array)")) return false;
+  VkImageViewCreateInfo pointShadowArrayView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+  pointShadowArrayView.image = pointShadowImage_;
+  pointShadowArrayView.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+  pointShadowArrayView.format = depthFormat_;
+  pointShadowArrayView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+  pointShadowArrayView.subresourceRange.baseMipLevel = 0;
+  pointShadowArrayView.subresourceRange.levelCount = 1;
+  pointShadowArrayView.subresourceRange.baseArrayLayer = 0;
+  pointShadowArrayView.subresourceRange.layerCount = kPointShadowLayerCount;
+  if (!checkVk(vkCreateImageView(device_, &pointShadowArrayView, nullptr, &pointShadowImageView_),
+               "vkCreateImageView(point shadow face array)")) return false;
 
   for (std::uint32_t layer = 0; layer < kPointShadowLayerCount; ++layer) {
     VkImageViewCreateInfo faceView{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
@@ -4267,7 +4264,8 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
       // The face up vectors already match Vulkan cube-sampler t coordinates.
       // Keep a positive-height viewport without the usual scene-camera Y flip.
       const glm::mat4 projection = glm::perspective(
-        glm::radians(90.0F), 1.0F, 0.05F, farPlane);
+        render::pointShadowFaceFieldOfViewRadians(kPointShadowResolution),
+        1.0F, 0.05F, farPlane);
       const glm::mat4 view = glm::lookAt(
         lightPosition, lightPosition + basis.direction, basis.up);
       pointLightViewProjections_[lightIndex][face] = projection * view;
