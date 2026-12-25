@@ -176,6 +176,27 @@ int main() {
                 "Both face projections must keep shared-edge rays inside the guard band.");
         verifyFaceProjection(face, direction);
         verifyFaceProjection(selectedFace.face, direction);
+
+        glm::vec2 insideUv = outsideUv;
+        if (outsideUv.x < 0.0F) insideUv.x = -outsideUv.x;
+        else if (outsideUv.x > 1.0F) insideUv.x = 2.0F - outsideUv.x;
+        else if (outsideUv.y < 0.0F) insideUv.y = -outsideUv.y;
+        else insideUv.y = 2.0F - outsideUv.y;
+        const glm::vec3 sourceDirection = pointShadowDirectionFromFaceUv(face, insideUv);
+        const float cosine = std::clamp(glm::dot(sourceDirection, direction), -1.0F, 1.0F);
+        const float angularStep = std::acos(cosine);
+        const glm::vec3 tangentDelta = direction - sourceDirection * cosine;
+        const glm::vec3 tangentUnit = glm::normalize(tangentDelta);
+        const auto tangentFrame = pointShadowTangentFrame(sourceDirection);
+        const glm::vec2 poisson{
+          glm::dot(tangentUnit, tangentFrame.tangent),
+          glm::dot(tangentUnit, tangentFrame.bitangent)
+        };
+        const glm::vec3 filteredTap = pointShadowOffsetDirection(
+          sourceDirection, poisson, angularStep);
+        require(nearVector(filteredTap, direction, 2.0e-4F) &&
+                pointShadowProjectDirection(filteredTap).face == selectedFace.face,
+                "Direction-space Poisson taps must cross every oriented cube edge correctly.");
       }
     }
   }
