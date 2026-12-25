@@ -105,6 +105,81 @@ inline PointShadowFaceProjection pointShadowProjectDirection(const glm::vec3& in
   return result;
 }
 
+
+inline PointShadowFaceProjection pointShadowProjectDirectionToFace(
+    const glm::vec3& inputDirection, PointShadowCubeFace face) {
+  const glm::vec3 direction = safePointShadowDirection(inputDirection);
+  PointShadowFaceProjection result{};
+  result.face = face;
+
+  switch (face) {
+    case PointShadowCubeFace::PositiveX: {
+      result.majorAxis = std::max(std::abs(direction.x), 1.0e-8F);
+      result.uv = {(-direction.z / result.majorAxis + 1.0F) * 0.5F,
+                   (-direction.y / result.majorAxis + 1.0F) * 0.5F};
+      break;
+    }
+    case PointShadowCubeFace::NegativeX: {
+      result.majorAxis = std::max(std::abs(direction.x), 1.0e-8F);
+      result.uv = {( direction.z / result.majorAxis + 1.0F) * 0.5F,
+                   (-direction.y / result.majorAxis + 1.0F) * 0.5F};
+      break;
+    }
+    case PointShadowCubeFace::PositiveY: {
+      result.majorAxis = std::max(std::abs(direction.y), 1.0e-8F);
+      result.uv = {( direction.x / result.majorAxis + 1.0F) * 0.5F,
+                   ( direction.z / result.majorAxis + 1.0F) * 0.5F};
+      break;
+    }
+    case PointShadowCubeFace::NegativeY: {
+      result.majorAxis = std::max(std::abs(direction.y), 1.0e-8F);
+      result.uv = {( direction.x / result.majorAxis + 1.0F) * 0.5F,
+                   (-direction.z / result.majorAxis + 1.0F) * 0.5F};
+      break;
+    }
+    case PointShadowCubeFace::PositiveZ: {
+      result.majorAxis = std::max(std::abs(direction.z), 1.0e-8F);
+      result.uv = {( direction.x / result.majorAxis + 1.0F) * 0.5F,
+                   (-direction.y / result.majorAxis + 1.0F) * 0.5F};
+      break;
+    }
+    case PointShadowCubeFace::NegativeZ: {
+      result.majorAxis = std::max(std::abs(direction.z), 1.0e-8F);
+      result.uv = {(-direction.x / result.majorAxis + 1.0F) * 0.5F,
+                   (-direction.y / result.majorAxis + 1.0F) * 0.5F};
+      break;
+    }
+  }
+  return result;
+}
+
+inline constexpr std::uint32_t kPointShadowGuardBandTexels = 2U;
+
+inline float pointShadowGuardBandSlope(std::uint32_t faceResolution,
+                                       std::uint32_t guardBandTexels =
+                                         kPointShadowGuardBandTexels) {
+  const auto safeResolution = std::clamp(faceResolution, 1U, 16384U);
+  const auto maximumGuard = safeResolution > 1U ? safeResolution / 4U : 0U;
+  const auto safeGuard = std::min(guardBandTexels, maximumGuard);
+  return (2.0F * static_cast<float>(safeGuard)) /
+         static_cast<float>(safeResolution);
+}
+
+inline float pointShadowFaceFieldOfViewRadians(
+    std::uint32_t faceResolution,
+    std::uint32_t guardBandTexels = kPointShadowGuardBandTexels) {
+  return 2.0F * std::atan(1.0F +
+    pointShadowGuardBandSlope(faceResolution, guardBandTexels));
+}
+
+inline glm::vec2 pointShadowGuardedFaceUv(
+    const glm::vec2& canonicalUv, std::uint32_t faceResolution,
+    std::uint32_t guardBandTexels = kPointShadowGuardBandTexels) {
+  const float scale = 1.0F +
+    pointShadowGuardBandSlope(faceResolution, guardBandTexels);
+  return glm::vec2(0.5F) + (canonicalUv - glm::vec2(0.5F)) / scale;
+}
+
 inline glm::vec3 pointShadowDirectionFromFaceUv(PointShadowCubeFace face,
                                                  const glm::vec2& uv) {
   const float s = uv.x * 2.0F - 1.0F;
