@@ -59,10 +59,10 @@ int main() {
       const glm::mat4 view = glm::lookAt(glm::vec3(0.0F),
         basis.direction, basis.up);
       const glm::mat4 projectionMatrix = glm::perspective(
-        pointShadowFaceFieldOfViewRadians(1024U), 1.0F, 0.05F, 100.0F);
+        pointShadowFaceFieldOfViewRadians(512U), 1.0F, 0.05F, 100.0F);
       const glm::vec4 clip = projectionMatrix * view * glm::vec4(direction, 1.0F);
       const glm::vec2 framebufferUv = glm::vec2(clip) / clip.w * 0.5F + 0.5F;
-      const glm::vec2 guardedUv = pointShadowGuardedFaceUv(uv, 1024U);
+      const glm::vec2 guardedUv = pointShadowGuardedFaceUv(uv, 512U);
       require(near(framebufferUv.x, guardedUv.x) && near(framebufferUv.y, guardedUv.y),
               "Expanded face projection must map canonical rays into the guarded interior.");
     }
@@ -133,12 +133,12 @@ int main() {
   const verifyFaceProjection = [](PointShadowCubeFace face,
                                   const glm::vec3& direction) {
     const auto mapping = pointShadowProjectDirectionToFace(direction, face);
-    const glm::vec2 expected = pointShadowGuardedFaceUv(mapping.uv, 1024U);
+    const glm::vec2 expected = pointShadowGuardedFaceUv(mapping.uv, 512U);
     const auto basis = pointShadowFaceBasis(face);
     const glm::mat4 view = glm::lookAt(
       glm::vec3(0.0F), basis.direction, basis.up);
     const glm::mat4 projection = glm::perspective(
-      pointShadowFaceFieldOfViewRadians(1024U), 1.0F, 0.05F, 100.0F);
+      pointShadowFaceFieldOfViewRadians(512U), 1.0F, 0.05F, 100.0F);
     const glm::vec4 clip = projection * view * glm::vec4(direction, 1.0F);
     require(clip.w > 0.0F,
             "Every overlapping face camera must see the shared ray in front of it.");
@@ -150,7 +150,7 @@ int main() {
 
   // Check the four oriented edges of every face. Each ray starts just beyond
   // the canonical face boundary but remains inside the two-texel overlap.
-  const float edgeSlope = pointShadowGuardBandSlope(1024U);
+  const float edgeSlope = pointShadowGuardBandSlope(512U);
   const float edgeOutside = edgeSlope * 0.25F;
   constexpr std::array<float, 5> edgePositions{{
     0.05F, 0.25F, 0.50F, 0.75F, 0.95F
@@ -165,8 +165,8 @@ int main() {
         const glm::vec3 direction = pointShadowDirectionFromFaceUv(face, outsideUv);
         const auto selectedFace = pointShadowProjectDirection(direction);
         const auto sourceProjection = pointShadowProjectDirectionToFace(direction, face);
-        const auto sourceGuarded = pointShadowGuardedFaceUv(sourceProjection.uv, 1024U);
-        const auto selectedGuarded = pointShadowGuardedFaceUv(selectedFace.uv, 1024U);
+        const auto sourceGuarded = pointShadowGuardedFaceUv(sourceProjection.uv, 512U);
+        const auto selectedGuarded = pointShadowGuardedFaceUv(selectedFace.uv, 512U);
         require(selectedFace.face != face,
                 "Every oriented edge probe must select the adjacent cube face.");
         require(sourceGuarded.x >= 0.0F && sourceGuarded.x <= 1.0F &&
@@ -213,7 +213,7 @@ int main() {
         };
         for (const auto face : cornerFaces) {
           const auto projection = pointShadowProjectDirectionToFace(corner, face);
-          const auto guarded = pointShadowGuardedFaceUv(projection.uv, 1024U);
+          const auto guarded = pointShadowGuardedFaceUv(projection.uv, 512U);
           require(guarded.x >= 0.0F && guarded.x <= 1.0F &&
                   guarded.y >= 0.0F && guarded.y <= 1.0F,
                   "All three face projections must include each cube corner ray.");
@@ -225,7 +225,8 @@ int main() {
 
   const float guardSlope = pointShadowGuardBandSlope(512U);
   const float guardedFov = pointShadowFaceFieldOfViewRadians(512U);
-  require(guardSlope > 0.0F && guardedFov > glm::radians(90.0F) &&
+  require(near(guardSlope, 4.0F / 512.0F) &&
+          guardedFov > glm::radians(90.0F) &&
           guardedFov < glm::radians(100.0F),
           "Point-shadow face projection must widen only enough for its guard band.");
 
