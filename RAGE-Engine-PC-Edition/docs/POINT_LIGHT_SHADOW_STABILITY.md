@@ -4,7 +4,7 @@
 
 RAGE PC now has a real Point Light scene component and a Vulkan six-face shadow path. Each scene supports up to four local Point Lights. The renderer stores their depth faces in a 2D array with four six-layer groups at 512×512 per face. Each face camera renders a two-texel guard band beyond the canonical 90-degree cube face. The shader uses explicit cube-face addressing and samples overlapping layers near edges and corners, without requiring the optional Vulkan imageCubeArray feature. The Inspector exposes color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample count. Scene format v10 persists those values and continues to load earlier scene versions.
 
-Each shadow face is rendered from the light position with a 90-degree projection. The point-shadow fragment shader stores light-centred radial depth (distance to the light divided by the configured range), so all faces share one depth scale. PBR and Toon consume point-light direct illumination with distance attenuation and the point-shadow visibility term.
+Each shadow face is rendered from the light position with a projection widened by the configured guard-band footprint (just under 91 degrees at the current 512² tier). The point-shadow fragment shader stores light-centred radial depth (distance to the light divided by the configured range), so all faces share one depth scale. PBR and Toon consume point-light direct illumination with distance attenuation and the point-shadow visibility term.
 
 ## Seam-stability contract
 
@@ -13,7 +13,7 @@ Each shadow face is rendered from the light position with a 90-degree projection
 3. Build a pole-safe tangent/bitangent frame around the normalized light-to-receiver direction.
 4. Apply Poisson offsets in direction space. Resolve every tap to an explicit signed face using stable X/Y/Z tie-breaking, then map its canonical UV into the rendered guard band. Never clamp a face-local UV to the original 90-degree edge.
 5. In the overlap, compare the radial depths from both adjacent faces (or all three at a corner) and blend their binary occlusion conservatively with a smooth edge weight. Compare each tap before averaging the PCF visibility. Convert filter radius from face texels to an angular footprint.
-6. Keep every cube-array layer in DEPTH_STENCIL_READ_ONLY_OPTIMAL outside a face pass. The first-use barrier initializes all layers; each face render pass transitions its attachment to DEPTH_STENCIL_ATTACHMENT_OPTIMAL and back, with explicit fragment-read/depth-write dependencies.
+6. Keep every 2D-array layer in DEPTH_STENCIL_READ_ONLY_OPTIMAL outside a face pass. The first-use barrier initializes all layers; each face render pass transitions its attachment to DEPTH_STENCIL_ATTACHMENT_OPTIMAL and back, with explicit fragment-read/depth-write dependencies.
 
 ## Failure modes addressed
 
@@ -21,7 +21,7 @@ Each shadow face is rendered from the light position with a 90-degree projection
 - Comparing perspective depth from independent views creates different scales between faces. All faces store one light-centred radial-distance scale.
 - A fixed up axis or abrupt reference-axis switch rotates the Poisson pattern near a pole. A Frisvad orthonormal frame removes the old +/-Y threshold discontinuity and uses a finite fallback only at its singular -Z direction.
 - Averaging depth before comparing blockers can hide small occluders. Each sample is compared first, then the binary visibility values are weighted and averaged.
-- Descriptor and image-layout disagreement can trigger validation errors or undefined sampling. The full cube array remains shader-readable between face passes, and render-pass dependencies synchronize sampling with depth writes.
+- Descriptor and image-layout disagreement can trigger validation errors or undefined sampling. The full 2D array remains shader-readable between face passes, and render-pass dependencies synchronize sampling with depth writes.
 
 ## Automated coverage
 
