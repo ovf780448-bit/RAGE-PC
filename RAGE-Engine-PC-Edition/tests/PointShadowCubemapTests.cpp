@@ -128,6 +128,26 @@ int main() {
   }
 
 
+  // Verify that explicit face addressing matches the actual Vulkan-facing
+  // view/projection for rays shared by adjacent faces.
+  const verifyFaceProjection = [](PointShadowCubeFace face,
+                                  const glm::vec3& direction) {
+    const auto mapping = pointShadowProjectDirectionToFace(direction, face);
+    const glm::vec2 expected = pointShadowGuardedFaceUv(mapping.uv, 1024U);
+    const auto basis = pointShadowFaceBasis(face);
+    const glm::mat4 view = glm::lookAt(
+      glm::vec3(0.0F), basis.direction, basis.up);
+    const glm::mat4 projection = glm::perspective(
+      pointShadowFaceFieldOfViewRadians(1024U), 1.0F, 0.05F, 100.0F);
+    const glm::vec4 clip = projection * view * glm::vec4(direction, 1.0F);
+    require(clip.w > 0.0F,
+            "Every overlapping face camera must see the shared ray in front of it.");
+    const glm::vec2 actual = glm::vec2(clip) / clip.w * 0.5F + 0.5F;
+    require(near(actual.x, expected.x, 2.0e-4F) &&
+            near(actual.y, expected.y, 2.0e-4F),
+            "Shader face addressing must match the guarded Vulkan view-projection at seams.");
+  };
+
   // Check the four oriented edges of every face. Each ray starts just beyond
   // the canonical face boundary but remains inside the two-texel overlap.
   const float edgeSlope = pointShadowGuardBandSlope(1024U);
@@ -150,6 +170,8 @@ int main() {
               selectedGuarded.x >= 0.0F && selectedGuarded.x <= 1.0F &&
               selectedGuarded.y >= 0.0F && selectedGuarded.y <= 1.0F,
               "Both face projections must keep shared-edge rays inside the guard band.");
+      verifyFaceProjection(face, direction);
+      verifyFaceProjection(selectedFace.face, direction);
     }
   }
 
@@ -169,6 +191,7 @@ int main() {
           require(guarded.x >= 0.0F && guarded.x <= 1.0F &&
                   guarded.y >= 0.0F && guarded.y <= 1.0F,
                   "All three face projections must include each cube corner ray.");
+          verifyFaceProjection(face, corner);
         }
       }
     }
