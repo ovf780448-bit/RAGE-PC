@@ -1,5 +1,6 @@
 #include "render/PointShadowCubemap.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdlib>
@@ -130,7 +131,7 @@ int main() {
 
   // Verify that explicit face addressing matches the actual Vulkan-facing
   // view/projection for rays shared by adjacent faces.
-  const verifyFaceProjection = [](PointShadowCubeFace face,
+  const auto verifyFaceProjection = [](PointShadowCubeFace face,
                                   const glm::vec3& direction) {
     const auto mapping = pointShadowProjectDirectionToFace(direction, face);
     const glm::vec2 expected = pointShadowGuardedFaceUv(mapping.uv, 512U);
