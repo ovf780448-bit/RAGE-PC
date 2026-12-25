@@ -207,15 +207,36 @@ inline float pointShadowAngularRadiusFromTexels(float radiusTexels,
   return std::atan((2.0F * safeRadius) / safeResolution);
 }
 
+struct PointShadowTangentFrame {
+  glm::vec3 tangent{1.0F, 0.0F, 0.0F};
+  glm::vec3 bitangent{0.0F, 1.0F, 0.0F};
+};
+
+inline PointShadowTangentFrame pointShadowTangentFrame(
+    const glm::vec3& inputDirection) {
+  const glm::vec3 direction = safePointShadowDirection(inputDirection);
+  // Frisvad's orthonormal basis is continuous around the former Y-axis switch.
+  // Its only singular direction is -Z, where an explicit finite frame is used.
+  if (direction.z < -0.9999999F) {
+    return {{0.0F, -1.0F, 0.0F}, {-1.0F, 0.0F, 0.0F}};
+  }
+  const float a = 1.0F / (1.0F + direction.z);
+  const float b = -direction.x * direction.y * a;
+  PointShadowTangentFrame frame;
+  frame.tangent = glm::normalize(glm::vec3(
+    1.0F - direction.x * direction.x * a, b, -direction.x));
+  frame.bitangent = glm::normalize(glm::vec3(
+    b, 1.0F - direction.y * direction.y * a, -direction.y));
+  return frame;
+}
+
 inline glm::vec3 pointShadowOffsetDirection(const glm::vec3& inputDirection,
                                              const glm::vec2& poissonOffset,
                                              float angularRadiusRadians) {
   const glm::vec3 direction = safePointShadowDirection(inputDirection);
-  const glm::vec3 referenceAxis = std::abs(direction.y) < 0.999F
-    ? glm::vec3(0.0F, 1.0F, 0.0F)
-    : glm::vec3(1.0F, 0.0F, 0.0F);
-  const glm::vec3 tangent = glm::normalize(glm::cross(referenceAxis, direction));
-  const glm::vec3 bitangent = glm::normalize(glm::cross(direction, tangent));
+  const auto frame = pointShadowTangentFrame(direction);
+  const glm::vec3 tangent = frame.tangent;
+  const glm::vec3 bitangent = frame.bitangent;
   const glm::vec2 offset = {
     std::isfinite(poissonOffset.x) ? std::clamp(poissonOffset.x, -1.0F, 1.0F) : 0.0F,
     std::isfinite(poissonOffset.y) ? std::clamp(poissonOffset.y, -1.0F, 1.0F) : 0.0F
