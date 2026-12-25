@@ -25,7 +25,7 @@ Each shadow face is rendered from the light position with a projection widened b
 
 ## Automated coverage
 
-rage_point_shadow_cubemap_tests checks all six face bases, face UV round-trips, 120 oriented face-edge probes sampled at five positions per edge, all eight three-face corners, and agreement between explicit face UV mapping and the actual widened Vulkan view-projection matrices. It also verifies guard-band bounds, tangent-frame orthogonality and continuity around both Y poles, radial-depth consistency and settings sanitization. Scene hierarchy tests also cover Point Light serialization, sanitized render extraction and world-space position propagation.
+rage_point_shadow_cubemap_tests checks all six face bases, face UV round-trips, 120 oriented face-edge probes sampled at five positions per edge, direction-space Poisson taps crossing each tested edge, all eight three-face corners, and agreement between explicit face UV mapping and the actual widened Vulkan view-projection matrices. It also verifies guard-band bounds, tangent-frame orthogonality and continuity around both Y poles, radial-depth consistency and settings sanitization. Scene hierarchy tests also cover Point Light serialization, sanitized render extraction and world-space position propagation.
 
 ## Current limits and validation
 
