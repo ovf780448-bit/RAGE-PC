@@ -19,6 +19,7 @@ public:
  Engine()=default; ~Engine();
  Engine(const Engine&)=delete; Engine& operator=(const Engine&)=delete;
  bool initialize(); void run(); void shutdown();
+ void resetSimulationState();
 private:
  Window window_;
  VulkanContext graphics_;
