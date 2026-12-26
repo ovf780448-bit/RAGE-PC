@@ -32,7 +32,7 @@ void Engine::run(){
   if(input_.keyPressed(GLFW_KEY_ESCAPE)){
    glfwSetWindowShouldClose(window_.nativeHandle(),GLFW_TRUE);
   }
-  if(editor_.hasOpenProject()){
+  if(editor_.isPlaying()){
   {
    ScopedProfileSample simulationSample(profiler_,"Engine Simulation");
    std::unordered_set<std::uint64_t> activePhysicsEntities;
@@ -136,6 +136,13 @@ void Engine::run(){
   }
   graphics_.updateCamera(window_.nativeHandle(),dt,editor_.viewportInputAllowed(),focusPoint,focusRadius);
   editor_.render(scene_,graphics_.camera(),audio_,scripts_);
+  if(editor_.consumePlayRequest()) editor_.beginPlayMode(scene_);
+  if(editor_.consumeStopRequest()){
+   // Run on_destroy while runtime entities still exist, then discard every
+   // transient physics body before restoring the authored scene snapshot.
+   resetSimulationState();
+   editor_.stopPlayMode(scene_);
+  }
   const auto instances=scene_.renderInstances();
   if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),
                           editor_.viewportAspect(),editor_.viewportRect(),instances,
@@ -147,7 +154,20 @@ void Engine::run(){
  }
  graphics_.waitIdle();
 }
+void Engine::resetSimulationState(){
+  scripts_.reset();
+  for(const auto& [entityId,handle] : physicsBodies_){
+   (void)entityId;
+   physics_.destroyBody(handle);
+  }
+  physicsBodies_.clear();
+}
+
 void Engine::shutdown(){
+  if(editor_.isPlaying()){
+   resetSimulationState();
+   editor_.stopPlayMode(scene_);
+  }
   editor_.saveCurrentProject(scene_);
   graphics_.shutdown();
   crashReporter_.uninstall();
