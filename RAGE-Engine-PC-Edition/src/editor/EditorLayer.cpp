@@ -574,19 +574,52 @@ void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio,
 }
 
 void EditorLayer::beginPlayMode(Scene& scene) {
+  if (playModeSession_.isPlaying()) return;
+
+  // Scene data is owned by PlayModeSession; capture editor-owned project data
+  // separately so UI and render-setting tweaks are temporary as well.
+  EditorPlaySnapshot editorSnapshot;
+  editorSnapshot.uiCanvas = uiCanvas_;
+  editorSnapshot.selectedUiElement = selectedUiElement_;
+  editorSnapshot.uiScale = uiScale_;
+  editorSnapshot.audioPreviewVolume = audioPreviewVolume_;
+  editorSnapshot.exposureEv = exposureEv_;
+  editorSnapshot.shadowSettings = shadowSettings_;
+  editorSnapshot.screenSpaceSettings = screenSpaceSettings_;
+  editorSnapshot.cloudSettings = cloudSettings_;
+
   if (!playModeSession_.begin(scene)) return;
+  editorPlaySnapshot_ = std::move(editorSnapshot);
+
   gizmoDragging_ = false;
   gizmoDragAxis_ = GizmoAxis::None;
   gizmoDragPlane_ = GizmoPlane::None;
   gizmoStartEntityId_ = 0;
   inspectorEditActive_ = false;
+  uiDesignerDragging_ = false;
+  uiPreviewInteraction_ = false;
   statusMessage_ = "Play Mode started. Runtime changes will be discarded when stopped.";
 }
 
 void EditorLayer::stopPlayMode(Scene& scene) {
   if (!playModeSession_.stop(scene)) return;
+
+  if (editorPlaySnapshot_) {
+    uiCanvas_ = std::move(editorPlaySnapshot_->uiCanvas);
+    selectedUiElement_ = editorPlaySnapshot_->selectedUiElement;
+    uiScale_ = editorPlaySnapshot_->uiScale;
+    audioPreviewVolume_ = editorPlaySnapshot_->audioPreviewVolume;
+    exposureEv_ = editorPlaySnapshot_->exposureEv;
+    shadowSettings_ = editorPlaySnapshot_->shadowSettings;
+    screenSpaceSettings_ = editorPlaySnapshot_->screenSpaceSettings;
+    cloudSettings_ = editorPlaySnapshot_->cloudSettings;
+    editorPlaySnapshot_.reset();
+  }
   if (!scene.findEntity(selectedEntity_)) {
     selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
+  }
+  if (selectedUiElement_ != 0 && !uiCanvas_.find(selectedUiElement_)) {
+    selectedUiElement_ = 0;
   }
   selectionInitialized_ = true;
   gizmoDragging_ = false;
@@ -594,7 +627,9 @@ void EditorLayer::stopPlayMode(Scene& scene) {
   gizmoDragPlane_ = GizmoPlane::None;
   gizmoStartEntityId_ = 0;
   inspectorEditActive_ = false;
-  statusMessage_ = "Play Mode stopped. The original edit scene has been restored.";
+  uiDesignerDragging_ = false;
+  uiPreviewInteraction_ = false;
+  statusMessage_ = "Play Mode stopped. The original edit scene and editor settings have been restored.";
 }
 
 std::filesystem::path EditorLayer::recentProjectsFile() const {
@@ -809,6 +844,10 @@ bool EditorLayer::openProject(Scene& scene, const std::filesystem::path& manifes
 }
 
 void EditorLayer::saveProjectSettings() {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before saving project settings.";
+    return;
+  }
   if (!projectLoaded_ || activeProjectPath_.empty()) return;
   try {
     nlohmann::json settings{
@@ -1553,6 +1592,7 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
       ImGui::Separator();
       ImGui::TextDisabled("Rendering configuration is saved per project, including CSM/PCSS, SSR and SSGI values.");
       if (ImGui::Button("SAVE PROJECT SETTINGS", {-1.0F, 30.0F})) saveProjectSettings();
+      ImGui::BeginDisabled(playModeSession_.isPlaying());
       if (ImGui::Button("OPEN PROJECT MANAGER", {-1.0F, 30.0F})) {
         saveScene(scene);
         saveProjectSettings();
@@ -1561,6 +1601,7 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
         projectLoaded_ = false;
         projectManagerStatus_.clear();
       }
+      ImGui::EndDisabled();
       ImGui::EndTabItem();
     }
     ImGui::EndTabBar();
@@ -3023,6 +3064,10 @@ void EditorLayer::renderScriptConsole(ScriptSystem& scripts) {
 }
 
 void EditorLayer::saveUiCanvas() {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before saving the UI canvas.";
+    return;
+  }
   if (!projectLoaded_ || activeProjectPath_.empty()) return;
   std::string error;
   const auto path = activeProjectPath_ / "Assets" / "UI" / "Main.rageui.json";
