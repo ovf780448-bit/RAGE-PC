@@ -1424,6 +1424,7 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
       ImGui::TextDisabled("RAGE LUA API");
       ImGui::BulletText("rage.entity.get_position() / set_position(x,y,z)");
       ImGui::BulletText("rage.entity.translate(x,y,z) / set_rotation(x,y,z)");
+      ImGui::BulletText("Pass entityId first to target another scene entity.");
       ImGui::BulletText("rage.entity.set_scale(x,y,z) / get_name()");
       ImGui::BulletText("rage.input.key_down(KEY_W), mouse_*(), gamepad_*()");
       ImGui::BulletText("rage.scene.create_entity(name) / destroy_entity(id)");

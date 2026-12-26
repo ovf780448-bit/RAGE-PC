@@ -125,6 +125,11 @@ int main() {
     const fs::path eventObserverPath = folder / "event_observer.lua";
     const fs::path eventSenderPath = folder / "event_sender.lua";
 
+    rage::Entity& targetCreated = scene.createEntity("Remote Target", rage::EntityKind::Empty);
+    const std::uint64_t targetId = targetCreated.id;
+    targetCreated.rigidBody.emplace();
+    targetCreated.rigidBody->mass = 2.0F;
+
     rage::Entity& listenerCreated = scene.createEntity("Event Listener", rage::EntityKind::Empty);
     const std::uint64_t listenerId = listenerCreated.id;
     rage::Entity& observerCreated = scene.createEntity("Event Observer", rage::EntityKind::Empty);
@@ -156,6 +161,24 @@ int main() {
     {
       std::ofstream script(eventSenderPath);
       script << "function on_create()\n"
+             << "  rage.entity.set_position(" << targetId << ", 3.0, 4.0, 5.0)\n"
+             << "  rage.entity.translate(" << targetId << ", 1.0, 0.0, 0.0)\n"
+             << "  local x, y, z = rage.entity.get_position(" << targetId << ")\n"
+                "  assert(x == 4.0 and y == 4.0 and z == 5.0)\n"
+             << "  rage.entity.set_rotation(" << targetId << ", 0.0, 90.0, 0.0)\n"
+             << "  local rx, ry, rz = rage.entity.get_rotation(" << targetId << ")\n"
+                "  assert(rx == 0.0 and ry == 90.0 and rz == 0.0)\n"
+             << "  rage.entity.set_scale(" << targetId << ", 2.0, 3.0, 4.0)\n"
+             << "  local sx, sy, sz = rage.entity.get_scale(" << targetId << ")\n"
+                "  assert(sx == 2.0 and sy == 3.0 and sz == 4.0)\n"
+             << "  rage.entity.set_visible(" << targetId << ", false)\n"
+             << "  assert(not rage.entity.get_visible(" << targetId << "))\n"
+             << "  rage.entity.set_name(" << targetId << ", 'Remote Target Renamed')\n"
+             << "  assert(rage.entity.get_name(" << targetId << ") == 'Remote Target Renamed')\n"
+             << "  rage.entity.set_velocity(" << targetId << ", 1.0, 2.0, 3.0)\n"
+             << "  rage.entity.apply_impulse(" << targetId << ", 2.0, 0.0, 0.0)\n"
+             << "  local vx, vy, vz = rage.entity.get_velocity(" << targetId << ")\n"
+                "  assert(vx == 2.0 and vy == 2.0 and vz == 3.0)\n"
                 "  assert(rage.events.emit('rage.test.signal', true))\n"
                 "  local accepted = 0\n"
                 "  for index = 1, 300 do\n"
@@ -183,6 +206,16 @@ int main() {
         throw std::runtime_error(eventStatus ? eventStatus->lastError :
                                  "A Lua event behaviour did not load.");
       }
+    }
+
+    const rage::Entity* remoteTargetAfterCreate = scene.findEntity(targetId);
+    if (!remoteTargetAfterCreate ||
+        std::abs(remoteTargetAfterCreate->transform.position.x - 4.0F) > 1.0e-4F ||
+        remoteTargetAfterCreate->visible ||
+        remoteTargetAfterCreate->name != "Remote Target Renamed" ||
+        !remoteTargetAfterCreate->rigidBody ||
+        glm::length(remoteTargetAfterCreate->rigidBody->velocity - glm::vec3(2.0F,2.0F,3.0F)) > 1.0e-4F) {
+      throw std::runtime_error("Lua cross-entity transform, visibility, name or Rigidbody API failed.");
     }
 
     scripts.update(0.016F, scene);

@@ -73,11 +73,20 @@ rage.entity.translate(0, 0, -2 * dt)
 local pickupId = rage.scene.create_entity("Pickup")
 local foundId = rage.scene.find_by_name("Pickup")
 if foundId then
+    -- Existing APIs still target the script's own entity when no ID is supplied.
+    rage.entity.translate(0, 0, -2 * dt)
+
+    -- Pass another entity ID as the first argument to control that object.
+    rage.entity.set_position(foundId, 2, 1, 0)
+    rage.entity.set_visible(foundId, false)
+    local x, y, z = rage.entity.get_position(foundId)
     rage.scene.destroy_entity(foundId)
 end
 ```
 
 The entity API also exposes get_id, get_name, set_name, rotation and scale getters/setters, visibility, velocity and impulse helpers. Rigidbody functions require a Rigidbody component. Scene lookup returns an entity ID or nil; creation makes an Empty entity.
+
+Most `rage.entity` functions accept an optional target entity ID as the first argument. For example, `rage.entity.get_position(id)`, `rage.entity.set_position(id, x, y, z)`, `rage.entity.set_visible(id, false)`, and `rage.entity.apply_impulse(id, x, y, z)`. Without an ID, the functions continue to operate on the entity that owns the script, preserving existing scripts. Transform values use the target entity's local space when it has a parent; root entity transforms are world-space. Missing IDs and entities without required Rigidbody components produce clear Lua errors.
 
 ## Time and math
 

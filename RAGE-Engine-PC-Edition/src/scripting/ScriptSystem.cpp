@@ -77,11 +77,45 @@ ScriptSystem::LuaContext* contextFor(lua_State* state) {
   return context;
 }
 
+Entity* resolveScriptEntity(lua_State* state, ScriptSystem::LuaContext* context,
+                           int valueArgumentCount, int& firstValueArgument) {
+  if (!context || !context->scene) {
+    luaL_error(state, "No active RAGE scene context.");
+    return nullptr;
+  }
+
+  const int argumentCount = lua_gettop(state);
+  std::uint64_t targetId = context->entityId;
+  if (argumentCount == valueArgumentCount) {
+    firstValueArgument = 1;
+  } else if (argumentCount == valueArgumentCount + 1) {
+    const lua_Integer rawId = luaL_checkinteger(state, 1);
+    if (rawId <= 0) {
+      luaL_argerror(state, 1, "entity ID must be a positive integer");
+      return nullptr;
+    }
+    targetId = static_cast<std::uint64_t>(rawId);
+    firstValueArgument = 2;
+  } else {
+    luaL_error(state, "expected %d value arguments, optionally preceded by an entity ID",
+               valueArgumentCount);
+    return nullptr;
+  }
+
+  Entity* entity = context->scene->findEntity(targetId);
+  if (!entity) {
+    luaL_error(state, "RAGE entity %llu no longer exists.",
+               static_cast<unsigned long long>(targetId));
+    return nullptr;
+  }
+  return entity;
+}
+
 int luaEntityGetPosition(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  const Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  const Entity* entity = resolveScriptEntity(state, context, 0, first);
+  if (!entity) return 0;
   lua_pushnumber(state, entity->transform.position.x);
   lua_pushnumber(state, entity->transform.position.y);
   lua_pushnumber(state, entity->transform.position.z);
@@ -90,36 +124,35 @@ int luaEntityGetPosition(lua_State* state) {
 
 int luaEntitySetPosition(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
-  const glm::vec3 position{
-    static_cast<float>(luaL_checknumber(state, 1)),
-    static_cast<float>(luaL_checknumber(state, 2)),
-    static_cast<float>(luaL_checknumber(state, 3))
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 3, first);
+  if (!entity) return 0;
+  entity->transform.position = {
+    static_cast<float>(luaL_checknumber(state, first)),
+    static_cast<float>(luaL_checknumber(state, first + 1)),
+    static_cast<float>(luaL_checknumber(state, first + 2))
   };
-  entity->transform.position = position;
   return 0;
 }
 
 int luaEntityTranslate(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 3, first);
+  if (!entity) return 0;
   entity->transform.position += glm::vec3{
-    static_cast<float>(luaL_checknumber(state, 1)),
-    static_cast<float>(luaL_checknumber(state, 2)),
-    static_cast<float>(luaL_checknumber(state, 3))
+    static_cast<float>(luaL_checknumber(state, first)),
+    static_cast<float>(luaL_checknumber(state, first + 1)),
+    static_cast<float>(luaL_checknumber(state, first + 2))
   };
   return 0;
 }
 
 int luaEntityGetRotation(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  const Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  const Entity* entity = resolveScriptEntity(state, context, 0, first);
+  if (!entity) return 0;
   lua_pushnumber(state, entity->transform.rotation.x);
   lua_pushnumber(state, entity->transform.rotation.y);
   lua_pushnumber(state, entity->transform.rotation.z);
@@ -128,35 +161,35 @@ int luaEntityGetRotation(lua_State* state) {
 
 int luaEntitySetRotation(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 3, first);
+  if (!entity) return 0;
   entity->transform.rotation = {
-    static_cast<float>(luaL_checknumber(state, 1)),
-    static_cast<float>(luaL_checknumber(state, 2)),
-    static_cast<float>(luaL_checknumber(state, 3))
+    static_cast<float>(luaL_checknumber(state, first)),
+    static_cast<float>(luaL_checknumber(state, first + 1)),
+    static_cast<float>(luaL_checknumber(state, first + 2))
   };
   return 0;
 }
 
 int luaEntitySetScale(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 3, first);
+  if (!entity) return 0;
   entity->transform.scale = glm::max(glm::vec3{
-    static_cast<float>(luaL_checknumber(state, 1)),
-    static_cast<float>(luaL_checknumber(state, 2)),
-    static_cast<float>(luaL_checknumber(state, 3))
+    static_cast<float>(luaL_checknumber(state, first)),
+    static_cast<float>(luaL_checknumber(state, first + 1)),
+    static_cast<float>(luaL_checknumber(state, first + 2))
   }, glm::vec3(0.001F));
   return 0;
 }
 
 int luaEntityGetScale(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  const Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  const Entity* entity = resolveScriptEntity(state, context, 0, first);
+  if (!entity) return 0;
   lua_pushnumber(state, entity->transform.scale.x);
   lua_pushnumber(state, entity->transform.scale.y);
   lua_pushnumber(state, entity->transform.scale.z);
@@ -165,40 +198,52 @@ int luaEntityGetScale(lua_State* state) {
 
 int luaEntitySetVisible(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
-  entity->visible = lua_toboolean(state, 1) != 0;
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 1, first);
+  if (!entity) return 0;
+  entity->visible = lua_toboolean(state, first) != 0;
   return 0;
 }
 
 int luaEntityGetVisible(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  const Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  const Entity* entity = resolveScriptEntity(state, context, 0, first);
+  if (!entity) return 0;
   lua_pushboolean(state, entity->visible);
   return 1;
 }
 
 int luaEntitySetName(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 1, first);
+  if (!entity) return 0;
   std::size_t length = 0;
-  const char* name = luaL_checklstring(state, 1, &length);
-  if (length == 0 || length > 256U) return luaL_error(state, "Entity name must contain 1 to 256 bytes.");
+  const char* name = luaL_checklstring(state, first, &length);
+  if (length == 0 || length > 256U) {
+    return luaL_argerror(state, first, "entity name must contain 1 to 256 bytes");
+  }
   entity->name.assign(name, length);
   return 0;
 }
 
+int luaEntityGetName(lua_State* state) {
+  auto* context = contextFor(state);
+  int first = 1;
+  const Entity* entity = resolveScriptEntity(state, context, 0, first);
+  if (!entity) return 0;
+  lua_pushlstring(state, entity->name.data(), entity->name.size());
+  return 1;
+}
+
 int luaEntityGetVelocity(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  const Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity || !entity->rigidBody)
-    return luaL_error(state, "This entity needs a Rigidbody component to read velocity.");
+  int first = 1;
+  const Entity* entity = resolveScriptEntity(state, context, 0, first);
+  if (!entity) return 0;
+  if (!entity->rigidBody)
+    return luaL_error(state, "RAGE entity needs a Rigidbody component to read velocity.");
   lua_pushnumber(state, entity->rigidBody->velocity.x);
   lua_pushnumber(state, entity->rigidBody->velocity.y);
   lua_pushnumber(state, entity->rigidBody->velocity.z);
@@ -207,28 +252,30 @@ int luaEntityGetVelocity(lua_State* state) {
 
 int luaEntitySetVelocity(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity || !entity->rigidBody)
-    return luaL_error(state, "This entity needs a Rigidbody component to set velocity.");
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 3, first);
+  if (!entity) return 0;
+  if (!entity->rigidBody)
+    return luaL_error(state, "RAGE entity needs a Rigidbody component to set velocity.");
   entity->rigidBody->velocity = {
-    static_cast<float>(luaL_checknumber(state, 1)),
-    static_cast<float>(luaL_checknumber(state, 2)),
-    static_cast<float>(luaL_checknumber(state, 3))
+    static_cast<float>(luaL_checknumber(state, first)),
+    static_cast<float>(luaL_checknumber(state, first + 1)),
+    static_cast<float>(luaL_checknumber(state, first + 2))
   };
   return 0;
 }
 
 int luaEntityApplyImpulse(lua_State* state) {
   auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity || !entity->rigidBody)
-    return luaL_error(state, "This entity needs a Rigidbody component to receive impulses.");
+  int first = 1;
+  Entity* entity = resolveScriptEntity(state, context, 3, first);
+  if (!entity) return 0;
+  if (!entity->rigidBody)
+    return luaL_error(state, "RAGE entity needs a Rigidbody component to receive impulses.");
   const glm::vec3 impulse{
-    static_cast<float>(luaL_checknumber(state, 1)),
-    static_cast<float>(luaL_checknumber(state, 2)),
-    static_cast<float>(luaL_checknumber(state, 3))
+    static_cast<float>(luaL_checknumber(state, first)),
+    static_cast<float>(luaL_checknumber(state, first + 1)),
+    static_cast<float>(luaL_checknumber(state, first + 2))
   };
   if (entity->rigidBody->dynamic) {
     const float inverseMass = 1.0F / std::max(entity->rigidBody->mass, 0.001F);
