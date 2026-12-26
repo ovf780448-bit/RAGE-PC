@@ -1354,10 +1354,14 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
             }
           }
           if (ImGui::Button("RELOAD SCRIPT", {-1.0F, 28.0F})) {
-            std::string reloadError;
-            if (!scripts.reloadLua(scriptTarget->id, scene, &reloadError))
-              statusMessage_ = "Lua reload failed: " + reloadError;
-            else statusMessage_ = "Lua script reloaded.";
+            if (!playModeSession_.isPlaying()) {
+              statusMessage_ = "Lua script will load when Play starts.";
+            } else {
+              std::string reloadError;
+              if (!scripts.reloadLua(scriptTarget->id, scene, &reloadError))
+                statusMessage_ = "Lua reload failed: " + reloadError;
+              else statusMessage_ = "Lua script reloaded.";
+            }
           }
           if (ImGui::Button("REMOVE SCRIPT COMPONENT", {-1.0F, 28.0F})) {
             scripts.detach(scriptTarget->id);
@@ -2927,20 +2931,43 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
   ImGui::InputTextMultiline("##LuaSource", scriptEditorBuffer_.data(), scriptEditorBuffer_.size(),
                             {-1.0F, -ImGui::GetFrameHeightWithSpacing() * 3.0F},
                             ImGuiInputTextFlags_AllowTabInput);
+
+  const auto reloadAssignedScripts = [&]() {
+    // Lua on_create/on_destroy callbacks may mutate the scene. Keep stable IDs,
+    // then resolve each entity again after every callback.
+    std::vector<std::uint64_t> matchingEntityIds;
+    for (const auto& entity : scene.entities()) {
+      if (entity.script &&
+          std::filesystem::path(entity.script->assetPath) == scriptEditorPath_) {
+        matchingEntityIds.push_back(entity.id);
+      }
+    }
+    if (matchingEntityIds.empty()) {
+      scriptEditorStatus_ = "No scene entity currently references this script.";
+      return;
+    }
+    for (const std::uint64_t entityId : matchingEntityIds) {
+      const Entity* entity = scene.findEntity(entityId);
+      if (!entity || !entity->script ||
+          std::filesystem::path(entity->script->assetPath) != scriptEditorPath_) continue;
+      std::string reloadError;
+      if (!scripts.reloadLua(entityId, scene, &reloadError)) {
+        scriptEditorStatus_ = "Reload failed: " + reloadError;
+        return;
+      }
+    }
+    scriptEditorStatus_ = "Saved and reloaded successfully.";
+  };
+
   if (ImGui::Button("SAVE FILE")) {
     try {
       std::ofstream output(scriptEditorPath_, std::ios::binary | std::ios::trunc);
       output << scriptEditorBuffer_.data();
       if (!output) throw std::runtime_error("Disk write failed.");
-      for (const auto& entity : scene.entities()) {
-        if (entity.script && std::filesystem::path(entity.script->assetPath) == scriptEditorPath_) {
-          std::string reloadError;
-          if (!scripts.reloadLua(entity.id, scene, &reloadError)) {
-            scriptEditorStatus_ = "Saved, but reload failed: " + reloadError;
-          } else {
-            scriptEditorStatus_ = "Saved and reloaded successfully.";
-          }
-        }
+      if (playModeSession_.isPlaying()) {
+        reloadAssignedScripts();
+      } else {
+        scriptEditorStatus_ = "Saved. Lua behavior will load when Play starts.";
       }
     } catch (const std::exception& exception) {
       scriptEditorStatus_ = "Save failed: " + std::string(exception.what());
@@ -2948,12 +2975,10 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
   }
   ImGui::SameLine();
   if (ImGui::Button("RELOAD")) {
-    for (const auto& entity : scene.entities()) {
-      if (entity.script && std::filesystem::path(entity.script->assetPath) == scriptEditorPath_) {
-        std::string reloadError;
-        if (!scripts.reloadLua(entity.id, scene, &reloadError)) scriptEditorStatus_ = reloadError;
-        else scriptEditorStatus_ = "Script reloaded.";
-      }
+    if (playModeSession_.isPlaying()) {
+      reloadAssignedScripts();
+    } else {
+      scriptEditorStatus_ = "Lua behavior will load when Play starts.";
     }
   }
   ImGui::SameLine();
