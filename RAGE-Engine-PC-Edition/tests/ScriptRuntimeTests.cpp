@@ -130,7 +130,7 @@ int main() {
     const fs::path memoryPath=folder/"memory.lua";
     {
       std::ofstream script(memoryPath);
-      script << "local huge = string.rep('x', 20 * 1024 * 1024)\\n";
+      script << "local huge = string.rep('x', 20 * 1024 * 1024)\n";
     }
     if(scripts.loadLua(entityId,memoryPath,scene,&error))
       throw std::runtime_error("Lua per-script memory budget was not enforced.");
@@ -140,10 +140,10 @@ int main() {
     const fs::path destroySelfPath=folder/"destroy_self.lua";
     {
       std::ofstream script(destroySelfPath);
-      script << "function on_destroy()\\n"
-                "  local id = rage.entity.get_id()\\n"
-                "  assert(rage.scene.destroy_entity(id))\\n"
-                "end\\n";
+      script << "function on_destroy()\n"
+                "  local id = rage.entity.get_id()\n"
+                "  assert(rage.scene.destroy_entity(id))\n"
+                "end\n";
     }
     rage::Entity& destroySelfEntity=scene.createEntity("Destroy Self",rage::EntityKind::Empty);
     const std::uint64_t destroySelfId=destroySelfEntity.id;
