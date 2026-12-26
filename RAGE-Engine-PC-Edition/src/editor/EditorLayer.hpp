@@ -39,7 +39,7 @@ public:
     return requested;
   }
   void beginPlayMode(Scene& scene);
-  void stopPlayMode(Scene& scene);
+  void stopPlayMode(Scene& scene, AudioSystem* audio = nullptr);
 
   [[nodiscard]] bool hasOpenProject() const noexcept { return projectLoaded_; }
   [[nodiscard]] bool projectManagerOpen() const noexcept { return projectManagerOpen_; }
