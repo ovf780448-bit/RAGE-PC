@@ -13,13 +13,13 @@ RAGE's in-editor Play Mode runs the current scene without turning runtime change
 
 Physics simulation and Lua component lifecycle/update callbacks run only while Play Mode is active. Opening a project or editing a scene does not advance rigid bodies or execute gameplay scripts.
 
-At Play entry, RAGE captures a SceneSnapshot. The snapshot includes entity IDs and allocation state, hierarchy, transforms, components, rigid-body values, shared mesh references, and sky settings. During Play, scripts and physics can move entities, spawn or destroy entities, and change scene data.
+At Play entry, RAGE captures a SceneSnapshot. The snapshot includes entity IDs and allocation state, hierarchy, transforms, components, rigid-body values, shared mesh references, and sky settings. The editor also snapshots its UI Canvas and selection, UI scale, audio preview volume, exposure, shadow, screen-space and volumetric-cloud settings. During Play, scripts and physics can move entities, spawn or destroy entities, and change scene data; editor panels can be used for temporary inspection and tuning.
 
-When Stop is requested, RAGE first resets the script runtime so Lua on_destroy callbacks can still access the temporary runtime scene. It then destroys transient physics bodies and restores the captured snapshot. The next Play session synchronizes scripts again, so Lua states and per-session timers start fresh.
+When Stop is requested, RAGE first resets the script runtime so Lua on_destroy callbacks can still access the temporary runtime scene. It then destroys transient physics bodies and restores both the captured scene and editor-owned settings. The next Play session synchronizes scripts again, so Lua states and per-session timers start fresh.
 
 ## Edit data protection
 
-Scene Save, Save All, Reload Scene, Project Manager navigation, and Ctrl+S are disabled or blocked while Play Mode is active. Closing the application during Play restores the edit snapshot before the normal project save path runs.
+Scene Save, Save All, Reload Scene, Project Manager navigation, UI Canvas save, project-settings save, and Ctrl+S are disabled or blocked while Play Mode is active. Closing the application during Play restores the edit snapshot before the normal project save path runs.
 
 Runtime changes are intentionally discarded on Stop and are not added to the authored Undo/Redo history. Changes made to external Lua source files remain file changes and are not rolled back by the scene snapshot.
 
