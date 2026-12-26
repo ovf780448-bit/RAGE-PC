@@ -51,6 +51,7 @@ public:
   bool reloadLua(std::uint64_t entityId, Scene& scene, std::string* error = nullptr);
   bool setEnabled(std::uint64_t entityId, bool enabled);
   bool detach(std::uint64_t entityId);
+  void reset();
   void synchronize(Scene& scene, const InputSystem* input = nullptr);
   void update(float deltaSeconds);
   void update(float deltaSeconds, Scene& scene, const InputSystem* input = nullptr);
