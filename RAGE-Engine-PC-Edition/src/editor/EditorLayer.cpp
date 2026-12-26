@@ -601,7 +601,7 @@ void EditorLayer::beginPlayMode(Scene& scene) {
   statusMessage_ = "Play Mode started. Runtime changes will be discarded when stopped.";
 }
 
-void EditorLayer::stopPlayMode(Scene& scene) {
+void EditorLayer::stopPlayMode(Scene& scene, AudioSystem* audio) {
   if (!playModeSession_.stop(scene)) return;
 
   if (editorPlaySnapshot_) {
@@ -614,6 +614,12 @@ void EditorLayer::stopPlayMode(Scene& scene) {
     screenSpaceSettings_ = editorPlaySnapshot_->screenSpaceSettings;
     cloudSettings_ = editorPlaySnapshot_->cloudSettings;
     editorPlaySnapshot_.reset();
+  }
+  if (audio) {
+    std::string audioError;
+    if (!audio->setVolume(audioPreviewVolume_, &audioError) && !audioError.empty()) {
+      statusMessage_ = "Scene restored, but audio preview volume could not be restored: " + audioError;
+    }
   }
   if (!scene.findEntity(selectedEntity_)) {
     selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
