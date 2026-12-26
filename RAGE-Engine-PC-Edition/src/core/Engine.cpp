@@ -32,7 +32,7 @@ void Engine::run(){
   if(input_.keyPressed(GLFW_KEY_F5)){
    if(editor_.isPlaying()){
     resetSimulationState();
-    editor_.stopPlayMode(scene_);
+    editor_.stopPlayMode(scene_, &audio_);
    }else if(editor_.hasOpenProject()){
     editor_.beginPlayMode(scene_);
    }
@@ -40,7 +40,7 @@ void Engine::run(){
   if(input_.keyPressed(GLFW_KEY_ESCAPE)){
    if(editor_.isPlaying()){
     resetSimulationState();
-    editor_.stopPlayMode(scene_);
+    editor_.stopPlayMode(scene_, &audio_);
    }else{
     glfwSetWindowShouldClose(window_.nativeHandle(),GLFW_TRUE);
    }
@@ -154,7 +154,7 @@ void Engine::run(){
    // Run on_destroy while runtime entities still exist, then discard every
    // transient physics body before restoring the authored scene snapshot.
    resetSimulationState();
-   editor_.stopPlayMode(scene_);
+   editor_.stopPlayMode(scene_, &audio_);
   }
   const auto instances=scene_.renderInstances();
   if(!graphics_.drawFrame(window_.nativeHandle(),window_.consumeFramebufferResized(),
@@ -179,7 +179,7 @@ void Engine::resetSimulationState(){
 void Engine::shutdown(){
   if(editor_.isPlaying()){
    resetSimulationState();
-   editor_.stopPlayMode(scene_);
+   editor_.stopPlayMode(scene_, &audio_);
   }
   editor_.saveCurrentProject(scene_);
   graphics_.shutdown();
