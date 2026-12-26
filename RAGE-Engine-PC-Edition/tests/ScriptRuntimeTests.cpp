@@ -135,6 +135,28 @@ int main() {
     if(scripts.loadLua(entityId,memoryPath,scene,&error))
       throw std::runtime_error("Lua per-script memory budget was not enforced.");
 
+    // A destruction callback may destroy its own entity. Reset must not keep
+    // an entity reference alive across that Lua callback.
+    const fs::path destroySelfPath=folder/"destroy_self.lua";
+    {
+      std::ofstream script(destroySelfPath);
+      script << "function on_destroy()\\n"
+                "  local id = rage.entity.get_id()\\n"
+                "  assert(rage.scene.destroy_entity(id))\\n"
+                "end\\n";
+    }
+    rage::Entity& destroySelfEntity=scene.createEntity("Destroy Self",rage::EntityKind::Empty);
+    const std::uint64_t destroySelfId=destroySelfEntity.id;
+    destroySelfEntity.script.emplace();
+    destroySelfEntity.script->assetPath=destroySelfPath.string();
+    destroySelfEntity.script->enabled=true;
+    scripts.synchronize(scene);
+    if(!scripts.status(destroySelfId) || !scripts.status(destroySelfId)->running)
+      throw std::runtime_error("Self-destruction test script did not start.");
+    scripts.reset();
+    if(scripts.scriptCount()!=0U || scene.findEntity(destroySelfId)!=nullptr)
+      throw std::runtime_error("Runtime reset failed when on_destroy destroyed its own entity.");
+
     fs::remove_all(folder);
     std::cout << "Lua 5.4 runtime tests passed: lifecycle, entity API, enable/disable, restricted libraries and memory budget.\n";
     return 0;
