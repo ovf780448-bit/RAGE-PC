@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cmath>
 #include <cctype>
 #include <unordered_map>
 #include <array>
@@ -765,6 +766,34 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     }
   }
 
+  std::array<PointLightRenderData, kMaxScenePointLights> scenePointLights{};
+  std::uint32_t scenePointLightCount = 0U;
+  for (const auto& entity : entities_) {
+    if (!entity.visible || !entity.pointLight ||
+        scenePointLightCount >= kMaxScenePointLights) continue;
+    const auto& source = *entity.pointLight;
+    const glm::vec3 worldLightPosition = worldPosition(entity.id);
+    if (!std::isfinite(worldLightPosition.x) || !std::isfinite(worldLightPosition.y) ||
+        !std::isfinite(worldLightPosition.z)) continue;
+    auto& target = scenePointLights[scenePointLightCount++];
+    target.position = worldLightPosition;
+    target.color = {
+      std::isfinite(source.color.r) ? std::clamp(source.color.r, 0.0F, 100.0F) : 1.0F,
+      std::isfinite(source.color.g) ? std::clamp(source.color.g, 0.0F, 100.0F) : 1.0F,
+      std::isfinite(source.color.b) ? std::clamp(source.color.b, 0.0F, 100.0F) : 1.0F
+    };
+    target.intensity = std::isfinite(source.intensity)
+      ? std::clamp(source.intensity, 0.0F, 100000.0F) : 0.0F;
+    target.range = std::isfinite(source.range)
+      ? std::clamp(source.range, 0.05F, 5000.0F) : 12.0F;
+    target.castShadows = source.castShadows;
+    target.shadowBias = std::isfinite(source.shadowBias)
+      ? std::clamp(source.shadowBias, 0.0F, 0.5F) : 0.02F;
+    target.shadowRadiusTexels = std::isfinite(source.shadowRadiusTexels)
+      ? std::clamp(source.shadowRadiusTexels, 0.0F, 8.0F) : 1.5F;
+    target.shadowSamples = std::clamp(source.shadowSamples, 4U, 32U);
+  }
+
   for (const auto& entity : entities_) {
     if (!entity.visible || !entity.meshRenderer) continue;
 
@@ -777,6 +806,8 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     instance.material.baseColor.g *= entity.meshRenderer->tint.g;
     instance.material.baseColor.b *= entity.meshRenderer->tint.b;
     instance.directionalLight = sceneLight;
+    instance.pointLights = scenePointLights;
+    instance.pointLightCount = scenePointLightCount;
     instance.castShadows = entity.meshRenderer->castShadows;
     instance.receiveShadows = entity.meshRenderer->receiveShadows;
     result.push_back(std::move(instance));
@@ -785,13 +816,14 @@ std::vector<RenderInstance> Scene::renderInstances() const {
 }
 
 SceneSnapshot Scene::snapshot() const {
-  return {entities_, nextId_};
+  return {entities_, nextId_, skySettings_};
 }
 
 void Scene::restore(const SceneSnapshot& snapshotValue) {
   entities_ = snapshotValue.entities;
   nextId_ = snapshotValue.nextId;
   if (nextId_ == 0) nextId_ = 1;
+  skySettings_ = render::sanitizeSkySettings(snapshotValue.skySettings);
 }
 
 bool Scene::importModel(const std::filesystem::path& path, std::string* error) {
@@ -1043,7 +1075,19 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 9;
+    root["version"] = 12;
+    root["skyAtmosphere"] = {
+      {"useTimePalette", skySettings_.useTimePalette},
+      {"useLocalTime", skySettings_.useLocalTime},
+      {"zenithColorSrgb", toJson(skySettings_.zenithColorSrgb)},
+      {"horizonColorSrgb", toJson(skySettings_.horizonColorSrgb)},
+      {"timeOfDayHours", skySettings_.timeOfDayHours},
+      {"latitudeDegrees", skySettings_.latitudeDegrees},
+      {"longitudeDegrees", skySettings_.longitudeDegrees},
+      {"altitudeMeters", skySettings_.altitudeMeters},
+      {"relativeHumidity", skySettings_.relativeHumidity},
+      {"aerosolPollution", skySettings_.aerosolPollution}
+    };
     root["entities"] = Json::array();
 
     for (const auto& entity : entities_) {
@@ -1091,6 +1135,17 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"color", toJson(entity.directionalLight->color)},
           {"intensity", entity.directionalLight->intensity},
           {"castShadows", entity.directionalLight->castShadows}
+        };
+      }
+      if (entity.pointLight) {
+        components["pointLight"] = {
+          {"color", toJson(entity.pointLight->color)},
+          {"intensity", entity.pointLight->intensity},
+          {"range", entity.pointLight->range},
+          {"castShadows", entity.pointLight->castShadows},
+          {"shadowBias", entity.pointLight->shadowBias},
+          {"shadowRadiusTexels", entity.pointLight->shadowRadiusTexels},
+          {"shadowSamples", entity.pointLight->shadowSamples}
         };
       }
       if (entity.script) {
@@ -1154,10 +1209,28 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 9) || !root.contains("entities") ||
+        (version < 1 || version > 12) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
+
+    render::SkySettings loadedSkySettings;
+    if (root.contains("skyAtmosphere") && root["skyAtmosphere"].is_object()) {
+      const auto& sky = root["skyAtmosphere"];
+      loadedSkySettings.useTimePalette = sky.value("useTimePalette", loadedSkySettings.useTimePalette);
+      loadedSkySettings.useLocalTime = sky.value("useLocalTime", loadedSkySettings.useLocalTime);
+      loadedSkySettings.zenithColorSrgb = fromJson(
+        sky.value("zenithColorSrgb", Json{}), loadedSkySettings.zenithColorSrgb);
+      loadedSkySettings.horizonColorSrgb = fromJson(
+        sky.value("horizonColorSrgb", Json{}), loadedSkySettings.horizonColorSrgb);
+      loadedSkySettings.timeOfDayHours = sky.value("timeOfDayHours", loadedSkySettings.timeOfDayHours);
+      loadedSkySettings.latitudeDegrees = sky.value("latitudeDegrees", loadedSkySettings.latitudeDegrees);
+      loadedSkySettings.longitudeDegrees = sky.value("longitudeDegrees", loadedSkySettings.longitudeDegrees);
+      loadedSkySettings.altitudeMeters = sky.value("altitudeMeters", loadedSkySettings.altitudeMeters);
+      loadedSkySettings.relativeHumidity = sky.value("relativeHumidity", loadedSkySettings.relativeHumidity);
+      loadedSkySettings.aerosolPollution = sky.value("aerosolPollution", loadedSkySettings.aerosolPollution);
+    }
+    loadedSkySettings = render::sanitizeSkySettings(loadedSkySettings);
 
     std::vector<Entity> loadedEntities;
     loadedEntities.reserve(root["entities"].size());
@@ -1248,6 +1321,25 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
             component.value("color", Json{}), glm::vec3(1.0F));
           entity.directionalLight->intensity = component.value("intensity", 1.0F);
           entity.directionalLight->castShadows = component.value("castShadows", true);
+        }
+        if (components.contains("pointLight")) {
+          const auto& component = components["pointLight"];
+          entity.pointLight.emplace();
+          entity.pointLight->color = fromJson(component.value("color", Json{}), glm::vec3(1.0F));
+          const float intensity = component.value("intensity", 45.0F);
+          const float range = component.value("range", 12.0F);
+          const float shadowBias = component.value("shadowBias", 0.02F);
+          const float shadowRadius = component.value("shadowRadiusTexels", 1.5F);
+          entity.pointLight->intensity = std::isfinite(intensity)
+            ? std::clamp(intensity, 0.0F, 100000.0F) : 45.0F;
+          entity.pointLight->range = std::isfinite(range)
+            ? std::clamp(range, 0.05F, 5000.0F) : 12.0F;
+          entity.pointLight->castShadows = component.value("castShadows", true);
+          entity.pointLight->shadowBias = std::isfinite(shadowBias)
+            ? std::clamp(shadowBias, 0.0F, 0.5F) : 0.02F;
+          entity.pointLight->shadowRadiusTexels = std::isfinite(shadowRadius)
+            ? std::clamp(shadowRadius, 0.0F, 8.0F) : 1.5F;
+          entity.pointLight->shadowSamples = std::clamp(component.value("shadowSamples", 16U), 4U, 32U);
         }
         if (components.contains("script")) {
           const auto& component = components["script"];
@@ -1344,6 +1436,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     entities_ = std::move(loadedEntities);
     nextId_ = maximumId + 1;
     if (nextId_ == 0) nextId_ = 1;
+    skySettings_ = loadedSkySettings;
     return true;
   } catch (const std::exception& exception) {
     if (error) *error = exception.what();

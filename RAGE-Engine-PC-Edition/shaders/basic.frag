@@ -17,6 +17,10 @@ layout(set=0,binding=0,std140) uniform DrawData {
   mat4 lightViewProjection[4]; vec4 shadowCascadeSplits; vec4 shadowCascadeTexelWorldSize;
   vec4 shadowSettings; vec4 surfaceParams;
   vec4 shadowFilterSettings; vec4 shadowQualitySettings;
+  vec4 pointLightPositionRange[4];
+  vec4 pointLightColorIntensity[4];
+  vec4 pointLightShadowSettings[4];
+  vec4 pointLightInfo;
 } drawData;
 layout(set=0,binding=1) uniform sampler2DArray directionalShadowMap;
 layout(set=0,binding=2) uniform sampler2D baseColorMap;
@@ -28,6 +32,7 @@ layout(set=0,binding=7) uniform samplerCube environmentMap;
 layout(set=0,binding=8) uniform samplerCube irradianceMap;
 layout(set=0,binding=9) uniform samplerCube prefilteredEnvironmentMap;
 layout(set=0,binding=10) uniform sampler2D brdfIntegrationLut;
+layout(set=0,binding=11) uniform sampler2DArray pointShadowMap;
 const float PI=3.14159265359;
 float distributionGGX(vec3 n,vec3 h,float r){float a=r*r;float a2=a*a;float nh=max(dot(n,h),0.0);float d=nh*nh*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
 float geometrySchlickGGX(float nv,float r){float k=(r+1.0)*(r+1.0)/8.0;return nv/max(nv*(1.0-k)+k,0.0001);}
@@ -156,6 +161,155 @@ float calculateDirectionalShadow(vec3 n,vec3 l){
   return 0.0;
 }
 
+int pointShadowFaceForAxis(vec3 direction, int axis) {
+  float component = direction[axis];
+  if (axis == 0) return component >= 0.0 ? 0 : 1;
+  if (axis == 1) return component >= 0.0 ? 2 : 3;
+  return component >= 0.0 ? 4 : 5;
+}
+
+float samplePointShadowFaceDepth(vec3 direction, int lightIndex, int face,
+                                 float resolution, float guardTexels) {
+  vec2 faceUv;
+  float majorAxis;
+  if (face == 0) {
+    majorAxis = max(direction.x, 1.0e-7);
+    faceUv = vec2(-direction.z / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  } else if (face == 1) {
+    majorAxis = max(-direction.x, 1.0e-7);
+    faceUv = vec2(direction.z / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  } else if (face == 2) {
+    majorAxis = max(direction.y, 1.0e-7);
+    faceUv = vec2(direction.x / majorAxis, direction.z / majorAxis) * 0.5 + 0.5;
+  } else if (face == 3) {
+    majorAxis = max(-direction.y, 1.0e-7);
+    faceUv = vec2(direction.x / majorAxis, -direction.z / majorAxis) * 0.5 + 0.5;
+  } else if (face == 4) {
+    majorAxis = max(direction.z, 1.0e-7);
+    faceUv = vec2(direction.x / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  } else {
+    majorAxis = max(-direction.z, 1.0e-7);
+    faceUv = vec2(-direction.x / majorAxis, -direction.y / majorAxis) * 0.5 + 0.5;
+  }
+
+  float guardScale = 1.0 + (2.0 * guardTexels) / resolution;
+  vec2 guardedUv = vec2(0.5) + (faceUv - vec2(0.5)) / guardScale;
+  float layer = float(lightIndex * 6 + face);
+  return texture(pointShadowMap, vec3(guardedUv, layer)).r;
+}
+
+float samplePointShadowOcclusion(vec3 direction, int lightIndex,
+                                   float receiverDepth, float normalizedBias) {
+  vec3 magnitude = abs(direction);
+  int majorAxis = 0;
+  if (magnitude.y > magnitude.x) majorAxis = 1;
+  if (magnitude.z > magnitude[majorAxis]) majorAxis = 2;
+
+  int secondAxis;
+  if (majorAxis == 0) secondAxis = magnitude.y >= magnitude.z ? 1 : 2;
+  else if (majorAxis == 1) secondAxis = magnitude.x >= magnitude.z ? 0 : 2;
+  else secondAxis = magnitude.x >= magnitude.y ? 0 : 1;
+  int thirdAxis = 3 - majorAxis - secondAxis;
+
+  float resolution = max(drawData.pointLightInfo.y, 1.0);
+  float guardTexels = clamp(drawData.pointLightInfo.z, 0.0, 8.0);
+  float guardSlope = max((2.0 * guardTexels) / resolution, 1.0e-6);
+  float majorMagnitude = magnitude[majorAxis];
+  float secondMagnitude = magnitude[secondAxis];
+  float thirdMagnitude = magnitude[thirdAxis];
+
+  float primaryDepth = samplePointShadowFaceDepth(
+    direction, lightIndex, pointShadowFaceForAxis(direction, majorAxis),
+    resolution, guardTexels);
+  float visibility = receiverDepth - normalizedBias > primaryDepth ? 1.0 : 0.0;
+
+  // Blend the secondary and tertiary face comparisons smoothly across the
+  // overlap. The OR is conservative near the seam, while the smooth weight
+  // prevents a hard change when a ray enters or leaves the guard band.
+  if (secondMagnitude > 1.0e-7) {
+    float edgeDistance = majorMagnitude / secondMagnitude - 1.0;
+    if (edgeDistance <= guardSlope + 1.0e-6) {
+      float adjacentDepth = samplePointShadowFaceDepth(
+        direction, lightIndex, pointShadowFaceForAxis(direction, secondAxis),
+        resolution, guardTexels);
+      float adjacentOcclusion =
+        receiverDepth - normalizedBias > adjacentDepth ? 1.0 : 0.0;
+      float overlapWeight = 1.0 - smoothstep(0.0, guardSlope, edgeDistance);
+      visibility = mix(visibility, max(visibility, adjacentOcclusion), overlapWeight);
+    }
+  }
+  if (thirdMagnitude > 1.0e-7) {
+    float edgeDistance = majorMagnitude / thirdMagnitude - 1.0;
+    if (edgeDistance <= guardSlope + 1.0e-6) {
+      float adjacentDepth = samplePointShadowFaceDepth(
+        direction, lightIndex, pointShadowFaceForAxis(direction, thirdAxis),
+        resolution, guardTexels);
+      float adjacentOcclusion =
+        receiverDepth - normalizedBias > adjacentDepth ? 1.0 : 0.0;
+      float overlapWeight = 1.0 - smoothstep(0.0, guardSlope, edgeDistance);
+      visibility = mix(visibility, max(visibility, adjacentOcclusion), overlapWeight);
+    }
+  }
+  return clamp(visibility, 0.0, 1.0);
+}
+
+float calculatePointShadowOcclusion(int lightIndex, vec3 n, vec3 lightDirection,
+                                      float receiverDistance) {
+  if (drawData.cameraForward.w < 0.5) return 0.0;
+  vec4 positionRange = drawData.pointLightPositionRange[lightIndex];
+  vec4 shadowSettings = drawData.pointLightShadowSettings[lightIndex];
+  float farPlane = max(positionRange.w, 0.05);
+  if (shadowSettings.x < 0.5 || receiverDistance <= 0.0 ||
+      receiverDistance >= farPlane) return 0.0;
+
+  vec3 lightToReceiver = worldPosition - positionRange.xyz;
+  float directionLengthSquared = dot(lightToReceiver, lightToReceiver);
+  if (directionLengthSquared < 1.0e-8) return 0.0;
+  vec3 direction = lightToReceiver * inversesqrt(directionLengthSquared);
+
+  // Frisvad's frame removes the old abrupt switch near the +/-Y poles.
+  // Only the -Z singular point uses a finite fallback frame.
+  vec3 tangent;
+  vec3 bitangent;
+  if (direction.z < -0.9999999) {
+    tangent = vec3(0.0, -1.0, 0.0);
+    bitangent = vec3(-1.0, 0.0, 0.0);
+  } else {
+    float a = 1.0 / (1.0 + direction.z);
+    float b = -direction.x * direction.y * a;
+    tangent = normalize(vec3(1.0 - direction.x * direction.x * a,
+                             b, -direction.x));
+    bitangent = normalize(vec3(b,
+                               1.0 - direction.y * direction.y * a,
+                               -direction.y));
+  }
+
+  float resolution = max(drawData.pointLightInfo.y, 1.0);
+  float radiusTexels = clamp(shadowSettings.z, 0.0, 8.0);
+  float angularRadius = atan((2.0 * radiusTexels) / resolution);
+  float ndotl = max(dot(n, lightDirection), 0.0);
+  float worldBias = clamp(shadowSettings.y, 0.0, 0.5) *
+                    (1.0 + 2.0 * (1.0 - ndotl));
+  float receiverDepth = receiverDistance / farPlane;
+  float normalizedBias = worldBias / farPlane;
+  int sampleCount = clamp(int(shadowSettings.w + 0.5), 4, 32);
+  float occlusion = 0.0;
+  float totalWeight = 0.0;
+
+  for (int sampleIndex = 0; sampleIndex < 32; ++sampleIndex) {
+    if (sampleIndex >= sampleCount) break;
+    vec2 poisson = SHADOW_POISSON[sampleIndex];
+    vec3 offset = tangent * poisson.x + bitangent * poisson.y;
+    vec3 sampleDirection = normalize(direction + offset * tan(angularRadius));
+    float tapOcclusion = samplePointShadowOcclusion(
+      sampleDirection, lightIndex, receiverDepth, normalizedBias);
+    float weight = 1.0 - smoothstep(0.75, 1.0, length(poisson)) * 0.25;
+    occlusion += tapOcclusion * weight;
+    totalWeight += weight;
+  }
+  return clamp(occlusion / max(totalWeight, 0.0001), 0.0, 1.0);
+}
+
 vec3 cascadeDebugColor(int cascade){
   if(cascade==0)return vec3(0.95,0.24,0.20);
   if(cascade==1)return vec3(0.20,0.85,0.35);
@@ -252,6 +406,41 @@ void main(){
     color=shadePbr(weatheredBase,n,v,l,light,metallic,effectiveRoughness,visibility,clearcoat,coatRoughness);
     color+=shadeImageBasedLighting(weatheredBase,n,v,metallic,effectiveRoughness,ao,clearcoat,coatRoughness);
   }
+
+  // Local point lights share the same PBR BRDF but use physical distance falloff
+  // and their own six-face radial-depth cubemap visibility.
+  if (model != 2) {
+    int pointLightCount = clamp(int(drawData.pointLightInfo.x + 0.5), 0, 4);
+    for (int lightIndex = 0; lightIndex < 4; ++lightIndex) {
+      if (lightIndex >= pointLightCount) break;
+      vec4 positionRange = drawData.pointLightPositionRange[lightIndex];
+      vec4 colorIntensity = drawData.pointLightColorIntensity[lightIndex];
+      vec3 toLight = positionRange.xyz - worldPosition;
+      float distanceToLight = length(toLight);
+      float range = max(positionRange.w, 0.05);
+      if (distanceToLight <= 0.001 || distanceToLight >= range) continue;
+
+      vec3 pointL = toLight / distanceToLight;
+      float rangeFade = 1.0 - smoothstep(range * 0.82, range, distanceToLight);
+      float attenuation = rangeFade * rangeFade /
+                          max(distanceToLight * distanceToLight, 0.25);
+      vec3 pointRadiance = colorIntensity.rgb *
+                           max(colorIntensity.a, 0.0) * attenuation;
+      float pointVisibility = 1.0 - calculatePointShadowOcclusion(
+        lightIndex, geometricNormal, pointL, distanceToLight);
+
+      if (model == 1) {
+        float ndl = max(dot(n, pointL), 0.0);
+        float band = ndl < 0.28 ? 0.34 : (ndl < 0.66 ? 0.68 : 1.0);
+        color += base * pointRadiance * band * pointVisibility;
+      } else {
+        color += shadePbr(weatheredBase, n, v, pointL, pointRadiance,
+                          metallic, effectiveRoughness, pointVisibility,
+                          clearcoat, coatRoughness);
+      }
+    }
+  }
+
   color+=drawData.emissiveData.rgb*max(drawData.emissiveData.w,0.0)*texture(emissiveMap,texCoord).rgb;
   if(drawData.shadowSettings.w>0.5&&drawData.cameraForward.w>0.5&&drawData.lightColor.a>0.5){
     int cascade=shadowCascadeForDepth(cameraShadowDepth());

@@ -510,7 +510,8 @@ void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio,
     return;
   }
 
-  if (!io.WantCaptureKeyboard && !io.WantTextInput && io.KeyCtrl) {
+  if (!playModeSession_.isPlaying() && !io.WantCaptureKeyboard &&
+      !io.WantTextInput && io.KeyCtrl) {
     if (ImGui::IsKeyPressed(ImGuiKey_S, false)) {
       saveScene(scene);
       saveProjectSettings();
@@ -568,7 +569,73 @@ void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio,
   renderContentBrowser(scene, left, display.y - bottom, viewportWidth, bottom);
   if (uiDesignerVisible_) renderUiDesigner();
   if (scriptEditorVisible_) renderScriptEditor(scene, scripts);
+  if (scriptConsoleVisible_) renderScriptConsole(scripts);
   ImGui::Render();
+}
+
+void EditorLayer::beginPlayMode(Scene& scene) {
+  if (playModeSession_.isPlaying()) return;
+
+  // Scene data is owned by PlayModeSession; capture editor-owned project data
+  // separately so UI and render-setting tweaks are temporary as well.
+  EditorPlaySnapshot editorSnapshot;
+  editorSnapshot.uiCanvas = uiCanvas_;
+  editorSnapshot.selectedUiElement = selectedUiElement_;
+  editorSnapshot.uiScale = uiScale_;
+  editorSnapshot.audioPreviewVolume = audioPreviewVolume_;
+  editorSnapshot.exposureEv = exposureEv_;
+  editorSnapshot.shadowSettings = shadowSettings_;
+  editorSnapshot.screenSpaceSettings = screenSpaceSettings_;
+  editorSnapshot.cloudSettings = cloudSettings_;
+
+  if (!playModeSession_.begin(scene)) return;
+  editorPlaySnapshot_ = std::move(editorSnapshot);
+
+  gizmoDragging_ = false;
+  gizmoDragAxis_ = GizmoAxis::None;
+  gizmoDragPlane_ = GizmoPlane::None;
+  gizmoStartEntityId_ = 0;
+  inspectorEditActive_ = false;
+  uiDesignerDragging_ = false;
+  uiPreviewInteraction_ = false;
+  statusMessage_ = "Play Mode started. Runtime changes will be discarded when stopped.";
+}
+
+void EditorLayer::stopPlayMode(Scene& scene, AudioSystem* audio) {
+  if (!playModeSession_.stop(scene)) return;
+
+  if (editorPlaySnapshot_) {
+    uiCanvas_ = std::move(editorPlaySnapshot_->uiCanvas);
+    selectedUiElement_ = editorPlaySnapshot_->selectedUiElement;
+    uiScale_ = editorPlaySnapshot_->uiScale;
+    audioPreviewVolume_ = editorPlaySnapshot_->audioPreviewVolume;
+    exposureEv_ = editorPlaySnapshot_->exposureEv;
+    shadowSettings_ = editorPlaySnapshot_->shadowSettings;
+    screenSpaceSettings_ = editorPlaySnapshot_->screenSpaceSettings;
+    cloudSettings_ = editorPlaySnapshot_->cloudSettings;
+    editorPlaySnapshot_.reset();
+  }
+  std::string audioRestoreError;
+  const bool audioVolumeRestored =
+    !audio || audio->setVolume(audioPreviewVolume_, &audioRestoreError);
+  if (!scene.findEntity(selectedEntity_)) {
+    selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
+  }
+  if (selectedUiElement_ != 0 && !uiCanvas_.find(selectedUiElement_)) {
+    selectedUiElement_ = 0;
+  }
+  selectionInitialized_ = true;
+  gizmoDragging_ = false;
+  gizmoDragAxis_ = GizmoAxis::None;
+  gizmoDragPlane_ = GizmoPlane::None;
+  gizmoStartEntityId_ = 0;
+  inspectorEditActive_ = false;
+  uiDesignerDragging_ = false;
+  uiPreviewInteraction_ = false;
+  statusMessage_ = "Play Mode stopped. The original edit scene and editor settings have been restored.";
+  if (!audioVolumeRestored && !audioRestoreError.empty()) {
+    statusMessage_ += " Audio preview volume restore failed: " + audioRestoreError;
+  }
 }
 
 std::filesystem::path EditorLayer::recentProjectsFile() const {
@@ -668,6 +735,9 @@ bool EditorLayer::createNewProject(Scene& scene) {
     const std::uint64_t startupCubeId = cube.id;
     auto& light = scene.createEntity("Directional Light", EntityKind::DirectionalLight);
     light.directionalLight->direction = {-0.4F, -1.0F, -0.3F};
+    auto& pointLight = scene.createEntity("Point Light", EntityKind::Empty);
+    pointLight.transform.position = {2.5F, 3.0F, 2.5F};
+    pointLight.pointLight.emplace();
     const auto sceneFile = root / "Assets/Scenes/Main.ragescene";
     std::string sceneError;
     if (!scene.save(sceneFile, &sceneError)) {
@@ -737,6 +807,9 @@ bool EditorLayer::openProject(Scene& scene, const std::filesystem::path& manifes
       cube.meshRenderer->geometry = createPrimitiveGeometry(PrimitiveType::Cube);
       cube.meshRenderer->assetPath = "builtin://Cube";
       scene.createEntity("Directional Light", EntityKind::DirectionalLight);
+      auto& pointLight = scene.createEntity("Point Light", EntityKind::Empty);
+      pointLight.transform.position = {2.5F, 3.0F, 2.5F};
+      pointLight.pointLight.emplace();
       std::string sceneError;
       if (!scene.save(sceneFile, &sceneError)) {
         projectManagerStatus_ = "Startup scene is missing and could not be created: " + sceneError;
@@ -777,6 +850,10 @@ bool EditorLayer::openProject(Scene& scene, const std::filesystem::path& manifes
 }
 
 void EditorLayer::saveProjectSettings() {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before saving project settings.";
+    return;
+  }
   if (!projectLoaded_ || activeProjectPath_.empty()) return;
   try {
     nlohmann::json settings{
@@ -974,10 +1051,11 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
     ImGui::TextColored({0.70F, 0.58F, 1.0F, 1.0F}, "RAGE");
     ImGui::SameLine();
     if (ImGui::BeginMenu("File")) {
-      if (ImGui::MenuItem("Save Scene", "Ctrl+S")) saveScene(scene);
-      if (ImGui::MenuItem("Reload Scene")) loadScene(scene);
+      const bool canEditScene = !playModeSession_.isPlaying();
+      if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, canEditScene)) saveScene(scene);
+      if (ImGui::MenuItem("Reload Scene", nullptr, false, canEditScene)) loadScene(scene);
       ImGui::Separator();
-      if (ImGui::MenuItem("Project Manager")) {
+      if (ImGui::MenuItem("Project Manager", nullptr, false, canEditScene)) {
         saveScene(scene);
         saveProjectSettings();
         saveUiCanvas();
@@ -994,8 +1072,9 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-      const bool canUndo = !undoHistory_.empty();
-      const bool canRedo = !redoHistory_.empty();
+      const bool canEditScene = !playModeSession_.isPlaying();
+      const bool canUndo = canEditScene && !undoHistory_.empty();
+      const bool canRedo = canEditScene && !redoHistory_.empty();
       if (ImGui::MenuItem("Undo", "Ctrl+Z", false, canUndo)) {
         EditorCommand command = std::move(undoHistory_.back());
         undoHistory_.pop_back();
@@ -1011,7 +1090,7 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Project")) {
-      if (ImGui::MenuItem("Save All")) {
+      if (ImGui::MenuItem("Save All", nullptr, false, !playModeSession_.isPlaying())) {
         saveScene(scene);
         saveProjectSettings();
         saveUiCanvas();
@@ -1030,6 +1109,8 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       if (ImGui::MenuItem("UI Designer")) uiDesignerVisible_ = true;
       if (ImGui::MenuItem("Lua Script Editor", nullptr, scriptEditorVisible_))
         scriptEditorVisible_ = true;
+      if (ImGui::MenuItem("Script Console", nullptr, scriptConsoleVisible_))
+        scriptConsoleVisible_ = true;
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Help")) {
@@ -1039,9 +1120,24 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       ImGui::EndMenu();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("| %s", scenePath_.c_str());
+    const float playControlsX = std::max(
+      ImGui::GetCursorPosX(), (display.x - 170.0F) * 0.5F);
+    ImGui::SetCursorPosX(playControlsX);
+    if (playModeSession_.isPlaying()) {
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55F, 0.12F, 0.12F, 1.0F));
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.72F, 0.16F, 0.16F, 1.0F));
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.42F, 0.08F, 0.08F, 1.0F));
+      if (ImGui::Button("Stop", {64.0F, 24.0F})) stopRequestPending_ = true;
+      ImGui::PopStyleColor(3);
+      ImGui::SameLine();
+      ImGui::TextColored({1.0F, 0.42F, 0.32F, 1.0F}, "PLAYING");
+    } else {
+      if (ImGui::Button("Play", {64.0F, 24.0F})) playRequestPending_ = true;
+      ImGui::SameLine();
+      ImGui::TextColored({0.44F, 0.82F, 0.58F, 1.0F}, "EDIT MODE");
+    }
     ImGui::SameLine();
-    ImGui::TextDisabled("VULKAN | PC WORKSPACE");
+    ImGui::TextDisabled("| %s", scenePath_.c_str());
     ImGui::EndMenuBar();
   }
   ImGui::End();
@@ -1213,15 +1309,25 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
               }
               std::ofstream output(path, std::ios::binary | std::ios::trunc);
               output << "-- RAGE Engine Lua 5.4 behaviour\n"
-                        "-- Available API: rage.log, rage.delta_time(), rage.entity.*\n\n"
+                        "-- WASD moves this entity. Add this component to a scene object.\n"
+                        "-- Docs: docs/SCRIPTING_GUIDE.md\n\n"
+                        "local moveSpeed = 4.0\n\n"
                         "function on_create()\n"
-                        "    rage.log(\"Created: \" .. rage.entity.get_name())\n"
+                        "    rage.log(\"INFO\", \"Created behaviour: \" .. rage.entity.get_name())\n"
                         "end\n\n"
                         "function on_update(dt)\n"
-                        "    -- Example: rage.entity.translate(0, 0, 1.0 * dt)\n"
+                        "    local x, y, z = 0.0, 0.0, 0.0\n"
+                        "    if rage.input.key_down(rage.input.KEY_W) then z = z - 1.0 end\n"
+                        "    if rage.input.key_down(rage.input.KEY_S) then z = z + 1.0 end\n"
+                        "    if rage.input.key_down(rage.input.KEY_A) then x = x - 1.0 end\n"
+                        "    if rage.input.key_down(rage.input.KEY_D) then x = x + 1.0 end\n"
+                        "    local length = math.sqrt(x*x + z*z)\n"
+                        "    if length > 0.0 then\n"
+                        "        rage.entity.translate((x/length)*moveSpeed*dt, y, (z/length)*moveSpeed*dt)\n"
+                        "    end\n"
                         "end\n\n"
                         "function on_destroy()\n"
-                        "    rage.log(\"Destroyed: \" .. rage.entity.get_name())\n"
+                        "    rage.log(\"INFO\", \"Destroyed behaviour: \" .. rage.entity.get_name())\n"
                         "end\n";
               if (!output) throw std::runtime_error("Could not write Lua script file.");
               scriptTarget->script.emplace();
@@ -1293,14 +1399,23 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
             }
           }
           if (ImGui::Button("RELOAD SCRIPT", {-1.0F, 28.0F})) {
-            std::string reloadError;
-            if (!scripts.reloadLua(scriptTarget->id, scene, &reloadError))
-              statusMessage_ = "Lua reload failed: " + reloadError;
-            else statusMessage_ = "Lua script reloaded.";
+            if (!playModeSession_.isPlaying()) {
+              statusMessage_ = "Lua script will load when Play starts.";
+            } else {
+              std::string reloadError;
+              if (!scripts.reloadLua(scriptTarget->id, scene, &reloadError))
+                statusMessage_ = "Lua reload failed: " + reloadError;
+              else statusMessage_ = "Lua script reloaded.";
+            }
           }
           if (ImGui::Button("REMOVE SCRIPT COMPONENT", {-1.0F, 28.0F})) {
-            scripts.detach(scriptTarget->id);
-            scriptTarget->script.reset();
+            const std::uint64_t targetId = scriptTarget->id;
+            scripts.detach(targetId);
+            // on_destroy is allowed to mutate the scene, so never reuse the
+            // pre-callback pointer after detaching the runtime behavior.
+            if (Entity* currentTarget = scene.findEntity(targetId)) {
+              currentTarget->script.reset();
+            }
             saveScene(scene);
           }
         }
@@ -1309,7 +1424,12 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
       ImGui::TextDisabled("RAGE LUA API");
       ImGui::BulletText("rage.entity.get_position() / set_position(x,y,z)");
       ImGui::BulletText("rage.entity.translate(x,y,z) / set_rotation(x,y,z)");
+      ImGui::BulletText("Pass entityId first to target another scene entity.");
       ImGui::BulletText("rage.entity.set_scale(x,y,z) / get_name()");
+      ImGui::BulletText("rage.input.key_down(KEY_W), mouse_*(), gamepad_*()");
+      ImGui::BulletText("rage.scene.create_entity(name) / destroy_entity(id)");
+      ImGui::BulletText("rage.events.emit(name, payload) -> on_event(name, payload, senderId)");
+      ImGui::BulletText("rage.time.delta_time() / elapsed_seconds() / frame_index()");
       ImGui::BulletText("rage.delta_time() / rage.log(message)");
       ImGui::TextWrapped("Each entity runs in an independent Lua state. Standard file, OS, package and debug libraries are disabled; callbacks have an instruction budget.");
       ImGui::EndTabItem();
@@ -1480,6 +1600,7 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
       ImGui::Separator();
       ImGui::TextDisabled("Rendering configuration is saved per project, including CSM/PCSS, SSR and SSGI values.");
       if (ImGui::Button("SAVE PROJECT SETTINGS", {-1.0F, 30.0F})) saveProjectSettings();
+      ImGui::BeginDisabled(playModeSession_.isPlaying());
       if (ImGui::Button("OPEN PROJECT MANAGER", {-1.0F, 30.0F})) {
         saveScene(scene);
         saveProjectSettings();
@@ -1488,6 +1609,7 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
         projectLoaded_ = false;
         projectManagerStatus_.clear();
       }
+      ImGui::EndDisabled();
       ImGui::EndTabItem();
     }
     ImGui::EndTabBar();
@@ -1498,7 +1620,7 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
   ImGui::SetNextWindowPos({x, 44.0F}, ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowSize({width, height}, ImGuiCond_FirstUseEver);
   ImGui::Begin("Inspector", nullptr, Panel);
-  const auto renderGlobalSettings = [this]() {
+  const auto renderGlobalSettings = [this, &scene]() {
     if (ImGui::CollapsingHeader("Render Settings", ImGuiTreeNodeFlags_DefaultOpen)) {
       ImGui::TextDisabled("HDR DISPLAY EXPOSURE");
       ImGui::SliderFloat("Exposure (EV)", &exposureEv_, -5.0F, 5.0F, "%.2f EV");
@@ -1583,6 +1705,75 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       ImGui::EndDisabled();
       ImGui::TextWrapped("SSR uses a min-max depth hierarchy and falls back to environment IBL for off-screen hits. SSGI estimates one diffuse screen-space bounce and temporally reprojects compatible history using previous depth and world normals. Both run on raster-only GPUs without hardware ray tracing.");
       if (ImGui::Button("Reset Screen-Space Settings")) screenSpaceSettings_ = render::ScreenSpaceSettings{};
+    }
+
+    if (ImGui::CollapsingHeader("Sky & Atmosphere", ImGuiTreeNodeFlags_DefaultOpen)) {
+      auto& sky = scene.skySettings();
+      ImGui::TextDisabled("ZENITH COLOR, DAILY CYCLE AND ATMOSPHERIC HAZE");
+      ImGui::Checkbox("Use daily sky palette", &sky.useTimePalette);
+      const auto localTime = render::readLocalClock();
+      bool followLocalTime = sky.useLocalTime;
+      if (ImGui::Checkbox("Follow system local time", &followLocalTime)) {
+        if (!followLocalTime && sky.useLocalTime) {
+          sky.timeOfDayHours = localTime.hourOfDay;
+        }
+        sky.useLocalTime = followLocalTime;
+      }
+      ImGui::TextDisabled("System local time: %02d:%02d:%02d",
+                          localTime.hour, localTime.minute, localTime.second);
+      if (!sky.useLocalTime) {
+        ImGui::SliderFloat("Time of day", &sky.timeOfDayHours, 0.0F, 23.99F, "%.2f h");
+      }
+      auto previewClock = localTime;
+      if (!sky.useLocalTime) {
+        previewClock.hourOfDay = std::clamp(sky.timeOfDayHours, 0.0F, 23.999F);
+        previewClock.hour = static_cast<int>(previewClock.hourOfDay);
+        const float previewMinutes =
+          (previewClock.hourOfDay - static_cast<float>(previewClock.hour)) * 60.0F;
+        previewClock.minute = static_cast<int>(previewMinutes);
+        previewClock.second = static_cast<int>(
+          (previewMinutes - static_cast<float>(previewClock.minute)) * 60.0F);
+        previewClock.minuteOfDay = previewClock.hour * 60 + previewClock.minute;
+      }
+      const auto solarPreview = render::calculateSolarPosition(
+        previewClock, sky.latitudeDegrees, sky.longitudeDegrees);
+      ImGui::Text("Solar elevation: %.1f deg | true solar time: %02d:%02d",
+        solarPreview.solarElevationRadians * 57.2957795F,
+        static_cast<int>(solarPreview.solarTimeHours),
+        static_cast<int>((solarPreview.solarTimeHours -
+          std::floor(solarPreview.solarTimeHours)) * 60.0F));
+      if (!sky.useTimePalette) {
+        ImGui::ColorEdit3("Zenith color", &sky.zenithColorSrgb.x);
+      }
+      ImGui::ColorEdit3("Horizon edge color", &sky.horizonColorSrgb.x);
+      ImGui::Separator();
+      ImGui::TextDisabled("ZENITH PALETTE | sRGB");
+      const auto applyPreset = [&sky, solarHour = solarPreview.solarTimeHours](
+          const char* label, glm::vec3 color) {
+        if (ImGui::Button(label, {-1.0F, 0.0F})) {
+          sky.setZenithColorAtPaletteHour(color, 0.25F, solarHour);
+        }
+      };
+      applyPreset("#8DA4BC | Cool blue-gray", render::srgbHexColor(0x8DA4BCU));
+      applyPreset("#87CEEB | Sky Blue", render::srgbHexColor(0x87CEEBU));
+      applyPreset("#89CFF0 | Celeste", render::srgbHexColor(0x89CFF0U));
+      applyPreset("#93B4D7 | Morning blue", render::srgbHexColor(0x93B4D7U));
+      applyPreset("#4179AF | Deep blue", render::srgbHexColor(0x4179AFU));
+      applyPreset("#AEC6D2 | Pale blue-gray", render::srgbHexColor(0xAEC6D2U));
+      applyPreset("#00BFFF | Deep Sky Blue", render::srgbHexColor(0x00BFFFU));
+      applyPreset("#B2FFFF | Pure celestial", render::srgbHexColor(0xB2FFFFU));
+      ImGui::Separator();
+      ImGui::TextDisabled("SOLAR GEOGRAPHY");
+      ImGui::SliderFloat("Latitude", &sky.latitudeDegrees, -90.0F, 90.0F, "%.3f deg");
+      ImGui::SliderFloat("Longitude", &sky.longitudeDegrees, -180.0F, 180.0F, "%.3f deg");
+      ImGui::TextDisabled("North/east positive. System UTC offset and daylight saving are detected automatically.");
+      ImGui::Separator();
+      ImGui::TextDisabled("ATMOSPHERIC CONDITIONS");
+      ImGui::SliderFloat("Altitude", &sky.altitudeMeters, 0.0F, 30000.0F, "%.0f m");
+      ImGui::SliderFloat("Relative humidity", &sky.relativeHumidity, 0.0F, 1.0F, "%.2f");
+      ImGui::SliderFloat("Aerosol / pollution load", &sky.aerosolPollution, 0.0F, 1.0F, "%.2f");
+      sky = render::sanitizeSkySettings(sky);
+      ImGui::TextWrapped("Palette colors are sRGB and converted for HDR/ACES. Altitude reduces atmospheric density; humidity modifies aerosol haze rather than acting as a direct Rayleigh scatterer. Save the scene to persist these settings.");
     }
   };
 
@@ -1680,6 +1871,11 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       const SceneSnapshot before = scene.snapshot();
       entity->directionalLight.emplace();
       recordCommand(scene, before, "Add Directional Light component");
+    }
+    if (!entity->pointLight && ImGui::MenuItem("Point Light")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->pointLight.emplace();
+      recordCommand(scene, before, "Add Point Light component");
     }
     if (!entity->rigidBody && ImGui::MenuItem("Rigid Body")) {
       const SceneSnapshot before = scene.snapshot();
@@ -1888,6 +2084,59 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         const SceneSnapshot before = scene.snapshot();
         entity->directionalLight.reset();
         recordCommand(scene, before, "Remove Directional Light component");
+      }
+    }
+  }
+
+  if (entity->pointLight) {
+    if (ImGui::CollapsingHeader("Point Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Point Light Color",
+          glm::value_ptr(entity->pointLight->color));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Luminous Intensity",
+          &entity->pointLight->intensity, 0.5F, 0.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Light Range",
+          &entity->pointLight->range, 0.1F, 0.05F, 5000.0F, "%.2f m");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::Checkbox("Cast Point Shadows",
+          &entity->pointLight->castShadows);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Shadow Bias",
+          &entity->pointLight->shadowBias, 0.001F, 0.0F, 0.5F, "%.4f");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Shadow Filter Radius",
+          &entity->pointLight->shadowRadiusTexels, 0.0F, 8.0F, "%.2f texels");
+        trackLastItem(before, changed);
+      }
+      {
+        int samples = static_cast<int>(entity->pointLight->shadowSamples);
+        const SceneSnapshot beforeSamples = scene.snapshot();
+        const bool changed = ImGui::SliderInt("Shadow Samples", &samples, 4, 32);
+        if (changed) entity->pointLight->shadowSamples = static_cast<std::uint32_t>(samples);
+        trackLastItem(beforeSamples, changed);
+      }
+      if (ImGui::SmallButton("Remove Point Light")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->pointLight.reset();
+        recordCommand(scene, before, "Remove Point Light component");
       }
     }
   }
@@ -2736,20 +2985,44 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
   ImGui::InputTextMultiline("##LuaSource", scriptEditorBuffer_.data(), scriptEditorBuffer_.size(),
                             {-1.0F, -ImGui::GetFrameHeightWithSpacing() * 3.0F},
                             ImGuiInputTextFlags_AllowTabInput);
+
+  const auto reloadAssignedScripts = [&]() {
+    // Lua on_create/on_destroy callbacks may mutate the scene. Keep stable IDs,
+    // then resolve each entity again after every callback.
+    std::vector<std::uint64_t> matchingEntityIds;
+    for (const auto& entity : scene.entities()) {
+      if (entity.script &&
+          std::filesystem::path(entity.script->assetPath) == scriptEditorPath_) {
+        matchingEntityIds.push_back(entity.id);
+      }
+    }
+    if (matchingEntityIds.empty()) {
+      scriptEditorStatus_ = "No scene entity currently references this script.";
+      return;
+    }
+    for (const std::uint64_t entityId : matchingEntityIds) {
+      const Entity* entity = scene.findEntity(entityId);
+      if (!entity || !entity->script ||
+          std::filesystem::path(entity->script->assetPath) != scriptEditorPath_) continue;
+      std::string reloadError;
+      if (!scripts.reloadLua(entityId, scene, &reloadError)) {
+        scriptEditorStatus_ = "Reload failed: " + reloadError;
+        return;
+      }
+    }
+    scriptEditorStatus_ = "Saved and reloaded successfully.";
+  };
+
   if (ImGui::Button("SAVE FILE")) {
     try {
       std::ofstream output(scriptEditorPath_, std::ios::binary | std::ios::trunc);
       output << scriptEditorBuffer_.data();
+      output.close();
       if (!output) throw std::runtime_error("Disk write failed.");
-      for (const auto& entity : scene.entities()) {
-        if (entity.script && std::filesystem::path(entity.script->assetPath) == scriptEditorPath_) {
-          std::string reloadError;
-          if (!scripts.reloadLua(entity.id, scene, &reloadError)) {
-            scriptEditorStatus_ = "Saved, but reload failed: " + reloadError;
-          } else {
-            scriptEditorStatus_ = "Saved and reloaded successfully.";
-          }
-        }
+      if (playModeSession_.isPlaying()) {
+        reloadAssignedScripts();
+      } else {
+        scriptEditorStatus_ = "Saved. Lua behavior will load when Play starts.";
       }
     } catch (const std::exception& exception) {
       scriptEditorStatus_ = "Save failed: " + std::string(exception.what());
@@ -2757,12 +3030,10 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
   }
   ImGui::SameLine();
   if (ImGui::Button("RELOAD")) {
-    for (const auto& entity : scene.entities()) {
-      if (entity.script && std::filesystem::path(entity.script->assetPath) == scriptEditorPath_) {
-        std::string reloadError;
-        if (!scripts.reloadLua(entity.id, scene, &reloadError)) scriptEditorStatus_ = reloadError;
-        else scriptEditorStatus_ = "Script reloaded.";
-      }
+    if (playModeSession_.isPlaying()) {
+      reloadAssignedScripts();
+    } else {
+      scriptEditorStatus_ = "Lua behavior will load when Play starts.";
     }
   }
   ImGui::SameLine();
@@ -2771,7 +3042,40 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
   ImGui::End();
 }
 
+void EditorLayer::renderScriptConsole(ScriptSystem& scripts) {
+  ImGui::SetNextWindowSize({720.0F, 300.0F}, ImGuiCond_FirstUseEver);
+  if (!ImGui::Begin("RAGE Script Console", &scriptConsoleVisible_, ImGuiWindowFlags_NoCollapse)) {
+    ImGui::End();
+    return;
+  }
+  const auto& entries = scripts.logs();
+  if (ImGui::Button("CLEAR OUTPUT")) scripts.clearLogs();
+  ImGui::SameLine();
+  ImGui::TextDisabled("%zu / 500 messages", entries.size());
+  ImGui::Separator();
+  if (ImGui::BeginChild("RageScriptOutput", {0.0F, 0.0F}, true)) {
+    if (entries.empty()) {
+      ImGui::TextDisabled("No script output yet. Use rage.log(message) or run a Lua behaviour.");
+    } else {
+      for (const auto& entry : entries) {
+        const ImVec4 color = entry.level == "ERROR" ? ImVec4(1.0F, 0.38F, 0.32F, 1.0F) :
+          entry.level == "WARN" || entry.level == "WARNING" ? ImVec4(1.0F, 0.76F, 0.30F, 1.0F) :
+          ImVec4(0.72F, 0.82F, 0.94F, 1.0F);
+        ImGui::TextColored(color, "[%s] [Entity %llu] %s", entry.level.c_str(),
+          static_cast<unsigned long long>(entry.entityId), entry.message.c_str());
+      }
+      if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 8.0F) ImGui::SetScrollHereY(1.0F);
+    }
+  }
+  ImGui::EndChild();
+  ImGui::End();
+}
+
 void EditorLayer::saveUiCanvas() {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before saving the UI canvas.";
+    return;
+  }
   if (!projectLoaded_ || activeProjectPath_.empty()) return;
   std::string error;
   const auto path = activeProjectPath_ / "Assets" / "UI" / "Main.rageui.json";
@@ -3132,6 +3436,10 @@ void EditorLayer::saveCurrentProject(const Scene& scene) {
 }
 
 void EditorLayer::saveScene(const Scene& scene) {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before saving. Runtime changes are temporary.";
+    return;
+  }
   std::string error;
   try { std::filesystem::create_directories(std::filesystem::path(scenePath_).parent_path()); }
   catch (const std::filesystem::filesystem_error& exception) {
@@ -3147,6 +3455,10 @@ void EditorLayer::saveScene(const Scene& scene) {
 }
 
 void EditorLayer::loadScene(Scene& scene) {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before reloading the scene.";
+    return;
+  }
   std::string error;
   if (scene.load(scenePath_, &error)) {
     selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
@@ -3165,6 +3477,8 @@ void EditorLayer::loadScene(Scene& scene) {
 
 void EditorLayer::recordCommand(Scene& scene, const SceneSnapshot& before,
                                   std::string label) {
+  // Runtime edits are temporary and must not leak into the authored undo stack.
+  if (playModeSession_.isPlaying()) return;
   if (undoHistory_.size() >= 128) undoHistory_.erase(undoHistory_.begin());
   EditorCommand command;
   command.before = before;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(RAGEEngine VERSION 0.23.0 LANGUAGES C CXX)
+project(RAGEEngine VERSION 0.26.0 LANGUAGES C CXX)
 include(CTest)
 option(RAGE_BUILD_EDITOR "Build the RAGE desktop editor" ON)
 option(RAGE_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
@@ -86,6 +86,8 @@ set(RAGE_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/basic.frag.spv")
 set(RAGE_TONEMAP_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/tonemap.vert.spv")
 set(RAGE_TONEMAP_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/tonemap.frag.spv")
 set(RAGE_SHADOW_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/shadow.vert.spv")
+set(RAGE_POINT_SHADOW_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/point_shadow.vert.spv")
+set(RAGE_POINT_SHADOW_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/point_shadow.frag.spv")
 set(RAGE_SKY_VERTEX_SPV "${RAGE_SHADER_OUTPUT_DIR}/sky.vert.spv")
 set(RAGE_SKY_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/sky.frag.spv")
 set(RAGE_SSR_FRAGMENT_SPV "${RAGE_SHADER_OUTPUT_DIR}/ssr.frag.spv")
@@ -106,6 +108,12 @@ add_custom_command(OUTPUT "${RAGE_TONEMAP_FRAGMENT_SPV}"
 add_custom_command(OUTPUT "${RAGE_SHADOW_VERTEX_SPV}"
  COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert" -o "${RAGE_SHADOW_VERTEX_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shadow.vert" VERBATIM)
+add_custom_command(OUTPUT "${RAGE_POINT_SHADOW_VERTEX_SPV}"
+ COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.vert" -o "${RAGE_POINT_SHADOW_VERTEX_SPV}"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.vert" VERBATIM)
+add_custom_command(OUTPUT "${RAGE_POINT_SHADOW_FRAGMENT_SPV}"
+ COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=frag "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.frag" -o "${RAGE_POINT_SHADOW_FRAGMENT_SPV}"
+ DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/point_shadow.frag" VERBATIM)
 add_custom_command(OUTPUT "${RAGE_SKY_VERTEX_SPV}"
  COMMAND "${GLSLC_EXECUTABLE}" -fshader-stage=vert "${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert" -o "${RAGE_SKY_VERTEX_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/sky.vert" VERBATIM)
@@ -123,6 +131,7 @@ add_custom_command(OUTPUT "${RAGE_DEPTH_PYRAMID_FRAGMENT_SPV}"
  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/depth_pyramid.frag" VERBATIM)
 add_custom_target(rage_shaders ALL DEPENDS "${RAGE_VERTEX_SPV}" "${RAGE_FRAGMENT_SPV}"
  "${RAGE_TONEMAP_VERTEX_SPV}" "${RAGE_TONEMAP_FRAGMENT_SPV}" "${RAGE_SHADOW_VERTEX_SPV}"
+ "${RAGE_POINT_SHADOW_VERTEX_SPV}" "${RAGE_POINT_SHADOW_FRAGMENT_SPV}"
  "${RAGE_SKY_VERTEX_SPV}" "${RAGE_SKY_FRAGMENT_SPV}"
  "${RAGE_SSR_FRAGMENT_SPV}" "${RAGE_SSGI_FRAGMENT_SPV}" "${RAGE_DEPTH_PYRAMID_FRAGMENT_SPV}")
 add_library(rage_core
@@ -160,6 +169,8 @@ if(RAGE_BUILD_EDITOR)
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_TONEMAP_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/tonemap.vert.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_TONEMAP_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/tonemap.frag.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SHADOW_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/shadow.vert.spv"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_POINT_SHADOW_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/point_shadow.vert.spv"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_POINT_SHADOW_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/point_shadow.frag.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SKY_VERTEX_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/sky.vert.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SKY_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/sky.frag.spv"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${RAGE_SSR_FRAGMENT_SPV}" "$<TARGET_FILE_DIR:RAGEEditor>/shaders/ssr.frag.spv"
@@ -239,6 +250,14 @@ if(BUILD_TESTING)
  endif()
  add_test(NAME rage_shadow_cascade_settings COMMAND rage_shadow_settings_tests)
 
+ add_executable(rage_point_shadow_cubemap_tests tests/PointShadowCubemapTests.cpp)
+ target_include_directories(rage_point_shadow_cubemap_tests PRIVATE src)
+ target_link_libraries(rage_point_shadow_cubemap_tests PRIVATE glm::glm)
+ if(MSVC)
+  target_compile_options(rage_point_shadow_cubemap_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_point_shadow_cubemap_seam_stability COMMAND rage_point_shadow_cubemap_tests)
+
  add_executable(rage_ui_canvas_tests tests/UiCanvasTests.cpp src/ui/UiSystem.cpp)
  target_include_directories(rage_ui_canvas_tests PRIVATE src)
  target_link_libraries(rage_ui_canvas_tests PRIVATE glm::glm nlohmann_json::nlohmann_json)
@@ -246,6 +265,14 @@ if(BUILD_TESTING)
   target_compile_options(rage_ui_canvas_tests PRIVATE /W4 /permissive-)
  endif()
  add_test(NAME rage_ui_canvas_layout_and_persistence COMMAND rage_ui_canvas_tests)
+
+ add_executable(rage_sky_settings_tests tests/SkySettingsTests.cpp)
+ target_include_directories(rage_sky_settings_tests PRIVATE src)
+ target_link_libraries(rage_sky_settings_tests PRIVATE glm::glm)
+ if(MSVC)
+  target_compile_options(rage_sky_settings_tests PRIVATE /W4 /permissive-)
+ endif()
+ add_test(NAME rage_sky_palette_time_and_transitions COMMAND rage_sky_settings_tests)
 
  add_executable(rage_cloud_settings_tests tests/CloudSettingsTests.cpp)
  target_include_directories(rage_cloud_settings_tests PRIVATE src)
@@ -264,10 +291,10 @@ if(BUILD_TESTING)
 
  add_executable(rage_script_runtime_tests
   tests/ScriptRuntimeTests.cpp
-  src/scripting/ScriptSystem.cpp
+  src/scripting/ScriptSystem.cpp src/platform/InputSystem.cpp
   src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)
  target_include_directories(rage_script_runtime_tests PRIVATE src)
- target_link_libraries(rage_script_runtime_tests PRIVATE glm::glm nlohmann_json::nlohmann_json assimp::assimp rage_lua)
+ target_link_libraries(rage_script_runtime_tests PRIVATE glm::glm glfw nlohmann_json::nlohmann_json assimp::assimp rage_lua)
  if(MSVC)
   target_compile_options(rage_script_runtime_tests PRIVATE /W4 /permissive-)
  endif()
@@ -278,7 +305,7 @@ if(BUILD_TESTING)
   src/core/Time.cpp src/core/JobSystem.cpp src/core/InputReplay.cpp
   src/debug/Profiler.cpp src/localization/Localization.cpp
   src/physics/PhysicsWorld.cpp src/animation/Animation.cpp
-  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp
+  src/ai/NavGraph.cpp src/scripting/ScriptSystem.cpp src/platform/InputSystem.cpp
   src/resources/ResourceManager.cpp src/assets/AssetCooker.cpp src/ui/UiSystem.cpp)
  target_include_directories(rage_foundation_tests PRIVATE src)
  target_sources(rage_foundation_tests PRIVATE src/scene/Scene.cpp src/scene/PrimitiveMeshes.cpp)

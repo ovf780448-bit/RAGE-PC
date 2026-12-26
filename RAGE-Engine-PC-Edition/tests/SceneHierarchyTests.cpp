@@ -1,4 +1,5 @@
 #include "scene/Scene.hpp"
+#include "editor/PlayMode.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -118,7 +119,7 @@ int main() {
             "Malformed OBJ without a position index must return a diagnostic error.");
     std::filesystem::remove(invalidObjPath);
 
-    // Verify version-6 scene serialization keeps hierarchy, layered materials and rigid-body data.
+    // Verify current scene serialization keeps hierarchy, Point Lights, layered materials and rigid-body data.
     auto& secondParent = scene.createEntity("Serialization Parent", rage::EntityKind::Empty);
     const std::uint64_t secondParentId = secondParent.id;
     secondParent.transform.position = {-5.0F, 1.0F, 8.0F};
@@ -132,12 +133,27 @@ int main() {
     materialChild.material->wetness = 0.45F;
     materialChild.material->dustAmount = 0.23F;
     const std::uint64_t materialChildId = materialChild.id;
-    materialChild.rigidBody.emplace();
-    materialChild.rigidBody->mass = 2.5F;
-    materialChild.rigidBody->radius = 0.75F;
-    materialChild.rigidBody->restitution = 0.4F;
-    materialChild.rigidBody->velocity = {1.0F, 2.0F, 3.0F};
-    materialChild.rigidBody->dynamic = false;
+    auto& pointLightEntity = scene.createEntity("Point Light", rage::EntityKind::Empty);
+    pointLightEntity.transform.position = {1.5F, 2.5F, -3.5F};
+    pointLightEntity.pointLight.emplace();
+    pointLightEntity.pointLight->color = {0.8F, 0.6F, 0.4F};
+    pointLightEntity.pointLight->intensity = 72.0F;
+    pointLightEntity.pointLight->range = 24.0F;
+    pointLightEntity.pointLight->castShadows = true;
+    pointLightEntity.pointLight->shadowBias = 0.035F;
+    pointLightEntity.pointLight->shadowRadiusTexels = 2.25F;
+    pointLightEntity.pointLight->shadowSamples = 24U;
+    const std::uint64_t pointLightId = pointLightEntity.id;
+    // Creating the Point Light may reallocate the entity vector. Reacquire the
+    // mesh entity by stable ID instead of using its invalidated earlier reference.
+    auto* serializedMaterialChild = scene.findEntity(materialChildId);
+    require(serializedMaterialChild != nullptr, "Material Child must remain in the scene.");
+    serializedMaterialChild->rigidBody.emplace();
+    serializedMaterialChild->rigidBody->mass = 2.5F;
+    serializedMaterialChild->rigidBody->radius = 0.75F;
+    serializedMaterialChild->rigidBody->restitution = 0.4F;
+    serializedMaterialChild->rigidBody->velocity = {1.0F, 2.0F, 3.0F};
+    serializedMaterialChild->rigidBody->dynamic = false;
     require(scene.setParent(materialChildId, secondParentId, true),
             "Serialization test parent assignment should succeed.");
 
@@ -180,6 +196,77 @@ int main() {
                 "Rigid Body velocity must survive scene serialization.");
     require(!loadedChild->rigidBody->dynamic,
             "Rigid Body dynamic flag must survive scene serialization.");
+
+    const rage::Entity* loadedPointLight = loaded.findEntity(pointLightId);
+    require(loadedPointLight && loadedPointLight->pointLight.has_value(),
+            "Point Light component must survive scene serialization.");
+    requireNear(loadedPointLight->pointLight->color, glm::vec3(0.8F, 0.6F, 0.4F),
+                "Point Light color must survive scene serialization.");
+    require(near(loadedPointLight->pointLight->intensity, 72.0F) &&
+            near(loadedPointLight->pointLight->range, 24.0F) &&
+            near(loadedPointLight->pointLight->shadowBias, 0.035F) &&
+            near(loadedPointLight->pointLight->shadowRadiusTexels, 2.25F) &&
+            loadedPointLight->pointLight->shadowSamples == 24U &&
+            loadedPointLight->pointLight->castShadows,
+            "Point Light photometric and shadow properties must survive scene serialization.");
+
+    const auto pointLightRenderInstances = loaded.renderInstances();
+    require(!pointLightRenderInstances.empty() &&
+            pointLightRenderInstances.front().pointLightCount == 1U,
+            "Visible mesh render instances must receive the scene's bounded point-light list.");
+    requireNear(pointLightRenderInstances.front().pointLights[0].position,
+                glm::vec3(1.5F, 2.5F, -3.5F),
+                "Point Light render data must use its world-space transform.");
+    require(near(pointLightRenderInstances.front().pointLights[0].intensity, 72.0F) &&
+            near(pointLightRenderInstances.front().pointLights[0].range, 24.0F),
+            "Point Light render data must preserve sanitized intensity and range.");
+
+    // Play Mode must discard runtime mutations and restore the authored edit scene.
+    rage::Scene playScene;
+    auto& authoredEntity = playScene.createEntity("Authored Player", rage::EntityKind::Empty);
+    const std::uint64_t authoredEntityId = authoredEntity.id;
+    authoredEntity.transform.position = {3.0F, 1.0F, -2.0F};
+    authoredEntity.rigidBody.emplace();
+    authoredEntity.rigidBody->velocity = {0.0F, 1.5F, 0.0F};
+    playScene.skySettings().useTimePalette = false;
+    playScene.skySettings().setZenithColor({0.12F, 0.34F, 0.56F});
+    const std::uint64_t authoredNextId = playScene.snapshot().nextId;
+
+    rage::PlayModeSession playSession;
+    require(playSession.begin(playScene), "Play Mode should capture the edit scene once.");
+    require(playSession.isPlaying(), "Play Mode session should report the running state.");
+    require(!playSession.begin(playScene), "Starting an active Play Mode session must not replace its snapshot.");
+
+    auto* runtimeEntity = playScene.findEntity(authoredEntityId);
+    require(runtimeEntity != nullptr, "Authored entity must be present at Play Mode entry.");
+    runtimeEntity->transform.position = {-20.0F, 8.0F, 17.0F};
+    runtimeEntity->rigidBody->velocity = {9.0F, 0.0F, -4.0F};
+    playScene.skySettings().setZenithColor({0.9F, 0.1F, 0.2F});
+    require(playScene.destroyEntity(authoredEntityId),
+            "Runtime is allowed to destroy entities while Play Mode is active.");
+    const auto& transientRuntimeEntity =
+      playScene.createEntity("Runtime Spawn", rage::EntityKind::Empty);
+    const std::uint64_t transientRuntimeEntityId = transientRuntimeEntity.id;
+
+    require(playSession.stop(playScene), "Stopping Play Mode should restore the edit snapshot.");
+    require(!playSession.isPlaying(), "Play Mode must return to edit state after stopping.");
+    const rage::Entity* restoredAuthoredEntity = playScene.findEntity(authoredEntityId);
+    require(restoredAuthoredEntity != nullptr,
+            "Stopping Play Mode must restore authored entities destroyed at runtime.");
+    requireNear(restoredAuthoredEntity->transform.position, {3.0F, 1.0F, -2.0F},
+                "Stopping Play Mode must restore authored transforms.");
+    require(restoredAuthoredEntity->rigidBody.has_value(),
+            "Stopping Play Mode must restore authored components.");
+    requireNear(restoredAuthoredEntity->rigidBody->velocity, {0.0F, 1.5F, 0.0F},
+                "Stopping Play Mode must restore saved rigid-body velocity.");
+    require(playScene.findEntity(transientRuntimeEntityId) == nullptr,
+            "Stopping Play Mode must remove entities spawned at runtime.");
+    requireNear(playScene.skySettings().zenithColorSrgb, {0.12F, 0.34F, 0.56F},
+                "Stopping Play Mode must restore environment and sky settings.");
+    require(playScene.snapshot().nextId == authoredNextId,
+            "Stopping Play Mode must restore the scene entity-ID allocator.");
+    require(!playSession.stop(playScene),
+            "Stopping an inactive Play Mode session must be a safe no-op.");
 
     std::filesystem::remove(filePath);
     std::cout << "RAGE scene hierarchy/component tests passed.\n";

@@ -3,6 +3,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -223,7 +224,7 @@ int main() {
     requireWithError([&] { return x3dvReloaded.load(x3dvScenePath,&error); }, error, "Reloading X3D scene failed");
     require(meshCount(x3dvReloaded)==1U,"X3D Classic geometry must reload from the source asset.");
 
-    // Version 9 stores absolute imported paths relative to the scene file,
+    // Version 10 stores imported paths relative to the scene file,
     // so moving the complete project folder keeps model and texture references valid.
     const fs::path portableProject = root / "portable_project";
     const fs::path portableModels = portableProject / "Assets" / "Models";
@@ -249,6 +250,12 @@ int main() {
       texture << "texture";
     }
     rage::Scene portableScene;
+    portableScene.skySettings().useTimePalette = false;
+    portableScene.skySettings().zenithColorSrgb = rage::render::srgbHexColor(0x00BFFFU);
+    portableScene.skySettings().relativeHumidity = 0.67F;
+    portableScene.skySettings().aerosolPollution = 0.18F;
+    portableScene.skySettings().latitudeDegrees = -3.0F;
+    portableScene.skySettings().longitudeDegrees = -60.0F;
     requireWithError([&] { return portableScene.importModel(portableObj,&error); },
                      error, "Portable OBJ import failed");
     const fs::path portableScenePath = portableScenes / "Portable.ragescene";
@@ -260,8 +267,11 @@ int main() {
       std::ifstream input(portableScenePath);
       input >> portableJson;
     }
-    require(portableJson.value("version", 0) == 9,
-            "New scenes must use serialization version 9.");
+    require(portableJson.value("version", 0) == 12,
+            "New scenes must use serialization version 12.");
+    require(portableJson.contains("skyAtmosphere") &&
+            !portableJson["skyAtmosphere"].value("useTimePalette", true),
+            "Scene version 12 must persist sky atmosphere settings.");
     bool sawPortableModelReference = false;
     bool sawPortableTextureReference = false;
     for (auto& entity : portableJson["entities"]) {
@@ -276,9 +286,9 @@ int main() {
       }
     }
     require(sawPortableModelReference,
-            "Scene version 9 must store model references relative to the scene.");
+            "Scene version 12 must store model references relative to the scene.");
     require(sawPortableTextureReference,
-            "Scene version 9 must store material texture references relative to the scene.");
+            "Scene version 12 must store material texture references relative to the scene.");
 
     // Older version 8 scenes keep their absolute path interpretation.
     auto legacyJson = portableJson;
@@ -306,9 +316,16 @@ int main() {
     rage::Scene movedScene;
     const fs::path movedScenePath = movedProject / "Scenes" / "Portable.ragescene";
     requireWithError([&] { return movedScene.load(movedScenePath,&error); },
-                     error, "Loading moved version 9 project failed");
+                     error, "Loading moved version 12 project failed");
     require(meshCount(movedScene) == 1U,
-            "Moved version 9 project must reload imported geometry.");
+            "Moved version 12 project must reload imported geometry.");
+    require(!movedScene.skySettings().useTimePalette &&
+            glm::length(movedScene.skySettings().zenithColorSrgb -
+              rage::render::srgbHexColor(0x00BFFFU)) < 1.0e-4F &&
+            std::abs(movedScene.skySettings().relativeHumidity - 0.67F) < 1.0e-4F &&
+            std::abs(movedScene.skySettings().latitudeDegrees + 3.0F) < 1.0e-4F &&
+            std::abs(movedScene.skySettings().longitudeDegrees + 60.0F) < 1.0e-4F,
+            "Moved scene must preserve zenith color, location and atmospheric conditions.");
     bool foundMovedModel = false;
     bool foundMovedTexture = false;
     for (const auto& entity : movedScene.entities()) {

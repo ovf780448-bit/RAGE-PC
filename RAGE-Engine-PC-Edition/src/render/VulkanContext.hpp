@@ -5,6 +5,7 @@
 #include "render/CloudSettings.hpp"
 #include "render/ShadowSettings.hpp"
 #include "render/ScreenSpaceSettings.hpp"
+#include "render/SkySettings.hpp"
 #include "scene/Scene.hpp"
 #include <array>
 #include <cstdint>
@@ -27,6 +28,7 @@ public:
                 float exposureEv, const render::ShadowSettings& shadowSettings,
                 const render::ScreenSpaceSettings& screenSpaceSettings,
                 const render::VolumetricCloudSettings& cloudSettings,
+                const render::SkySettings& skySettings,
                 float elapsedSeconds);
  void waitIdle()const;void shutdown();
  [[nodiscard]]const std::string& deviceName()const{return deviceName_;}
@@ -34,6 +36,9 @@ public:
 private:
  static constexpr std::uint32_t kFramesInFlight=2;
  static constexpr std::uint32_t kShadowCascadeCount=4;
+ static constexpr std::uint32_t kPointShadowFaceCount=6;
+ static constexpr std::uint32_t kPointShadowResolution=512;
+ static constexpr std::uint32_t kPointShadowLayerCount=kMaxScenePointLights*kPointShadowFaceCount;
  bool createInstance();bool selectPhysicalDevice();bool createLogicalDevice();
  struct ImportedMeshBuffers { const MeshGeometry* source{nullptr}; VkBuffer vertex{VK_NULL_HANDLE}; VkDeviceMemory vertexMemory{VK_NULL_HANDLE}; VkBuffer index{VK_NULL_HANDLE}; VkDeviceMemory indexMemory{VK_NULL_HANDLE}; std::uint32_t indexCount{0}; };
  struct DrawUniformResources {
@@ -67,6 +72,9 @@ private:
  bool ensureImportedMeshBuffers(const RenderInstance& instance);void destroyImportedMeshBuffers();
  bool createDrawDescriptorResources();bool ensureDrawUniformResources(std::uint64_t entityId);
  bool updateDrawUniform(const RenderInstance& instance,std::uint32_t frameIndex);
+ bool updateSkyUniform(const render::SkySettings& skySettings,
+                      const DirectionalLightComponent& skyLight,
+                      std::uint32_t frameIndex);
  bool updateDrawTextureDescriptors(const RenderInstance& instance,std::uint32_t frameIndex);
  bool createDefaultMaterialTextures();
  bool createDefaultIblResources();
@@ -95,6 +103,8 @@ private:
                                  const render::ScreenSpaceSettings& settings);
  void cleanupScreenSpaceResources();bool createShadowResources();bool createShadowRenderPass();bool createShadowFramebuffer();bool createShadowPipeline();
  bool refreshShadowDescriptors();
+ bool createPointShadowResources();bool createPointShadowRenderPass();bool createPointShadowFramebuffers();bool createPointShadowPipeline();
+ void cleanupPointShadowRenderTargets();void cleanupPointShadowResources();
  bool createCommandPool();bool createCommandBuffers();bool createSyncObjects();bool createImGuiDescriptorPool();
  bool initializeImGuiRenderer();void shutdownImGuiRenderer();bool initializeEditorUi(GLFWwindow*);void shutdownEditorUi();
  bool recordCommandBuffer(VkCommandBuffer,std::uint32_t,float viewportAspect,const glm::vec4& viewportRect,std::span<const RenderInstance>,float exposureEv,
@@ -148,6 +158,15 @@ private:
  VkSampler shadowSampler_{VK_NULL_HANDLE};VkRenderPass shadowRenderPass_{VK_NULL_HANDLE};
  std::array<VkFramebuffer,kShadowCascadeCount> shadowFramebuffers_{};
  VkPipelineLayout shadowPipelineLayout_{VK_NULL_HANDLE};VkPipeline shadowPipeline_{VK_NULL_HANDLE};
+ VkImage pointShadowImage_{VK_NULL_HANDLE};VkDeviceMemory pointShadowImageMemory_{VK_NULL_HANDLE};
+ VkImageView pointShadowImageView_{VK_NULL_HANDLE};VkSampler pointShadowSampler_{VK_NULL_HANDLE};
+ VkRenderPass pointShadowRenderPass_{VK_NULL_HANDLE};bool pointShadowImageInitialized_{false};
+ std::array<VkImageView,kPointShadowLayerCount> pointShadowFaceViews_{};
+ std::array<VkFramebuffer,kPointShadowLayerCount> pointShadowFramebuffers_{};
+ VkPipelineLayout pointShadowPipelineLayout_{VK_NULL_HANDLE};VkPipeline pointShadowPipeline_{VK_NULL_HANDLE};
+ std::array<std::array<glm::mat4,kPointShadowFaceCount>,kMaxScenePointLights> pointLightViewProjections_{};
+ std::array<PointLightRenderData,kMaxScenePointLights> pointLights_{};
+ std::uint32_t pointLightCount_{0U};
  // Higher-resolution cascades reduce world-space texel size; PCF in basic.frag softens remaining edges.
  VkExtent2D shadowExtent_{4096,4096};
  std::array<glm::mat4,kShadowCascadeCount> shadowViewProjections_{};

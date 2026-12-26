@@ -24,7 +24,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 ## Milestone 0.8 — Scene and component architecture
 
 ### Implemented in the PC branch
-- Explicit optional Mesh Renderer, Material, Camera and Directional Light components alongside Transform.
+- Explicit optional Mesh Renderer, Material, Camera, Directional Light and Point Light components alongside Transform.
 - Parent/child relationships through stable entity IDs, with drag-and-drop hierarchy editing.
 - Recursive local-to-world transform evaluation for rendering, picking, outlines and camera focus.
 - Reparenting preserves the entity's world transform and rejects self-parenting/cycles.
@@ -35,7 +35,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 
 ### Remaining in 0.8
 - Parent/child operations for multi-selection and advanced reparent UX.
-- Point/spot light components, environment and material components.
+- Spot Light components, environment and material components.
 - Script component registration and runtime execution.
 - Autosave and recovery for interrupted editing sessions.
 
@@ -103,15 +103,38 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Async HDR decoding/convolution and GPU upload so environment changes do not stall the render loop.
 - Environment intensity/rotation/exposure controls and visual skybox/background rendering.
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
-- Directional, point and spot lights.
-- Configurable shadow-map resolution, filtered point/spot-light shadows, shadow atlases and contact shadows; the four-cascade directional baseline uses a fixed 2048² layer and 3×3 PCF.
+- Directional and point lights; spot lights remain planned.
+- Configurable directional/point shadow-map quality, Spot Light shadows, shadow atlases and contact shadows; directional CSM and seam-aware point-light cubemap PCF are implemented.
 - RAGE PC 0.19 has half-resolution Vulkan SSR/SSGI passes, min/max Hi-Z traversal, SSR binary hit refinement and environment-specular fallback, SSGI camera reprojection with depth/normal rejection, and depth/normal bilateral upsampling. Remaining: dedicated motion-vector-aware history for animated objects, temporal SSR filtering, local/planar probes, voxel/probe GI and optional ray-traced quality tiers.
 - Temporal anti-aliasing and selected post-processing with quality settings.
+
+
+### Implemented in RAGE PC 0.24 — Point Lights and seam-aware cubemap shadows
+- Added a serializable Point Light component with color, intensity, range, shadow toggle, radial-depth bias, filter radius and sample-count controls. Scene format v10 stores these values while versions 1–9 remain loadable.
+- The Inspector can add/remove Point Light components and edit their lighting and shadow settings. New projects receive a starter Point Light.
+- The scene renderer gathers up to four visible Point Lights and shares their world-space data with each mesh draw.
+- Added a Vulkan cube-compatible depth array with four cube slots (six faces per light), a dedicated render pass/framebuffer per face, a samplerCubeArray binding and explicit initialization/read-write synchronization.
+- Each face uses a 90-degree view from the light position. The point-shadow fragment shader stores light-centred radial depth rather than face-local perspective depth.
+- PBR and Toon now receive local point-light illumination with inverse-square distance attenuation and a bounded range fade. Shadow taps are offset in a pole-safe tangent frame in direction space; cube sampling automatically selects adjacent faces at edges and corners.
+- The filter compares each radial depth sample before weighted visibility averaging, and converts its texel radius to an angular footprint. This avoids clamping a PCF kernel to the current face and avoids averaging depth values before blocker comparison.
+- Four local lights are supported at 512×512 per face in this initial tier. Higher resolutions, PCSS for point lights, Spot Lights and atlases remain future work.
+- Automated coverage includes six-face orientation and seam math plus Point Light scene serialization/world-space extraction. Windows CI and physical-GPU visual checks are still required before treating the renderer as visually validated.
+
+### Implemented in RAGE PC 0.25 — dynamic sky palette and atmosphere
+- Scene format v11 persists zenith/horizon sRGB colors, daily-palette mode, local-time mode, altitude, humidity and aerosol load. Versions 1–10 retain their legacy defaults and remain loadable.
+- The fullscreen sky pass blends six zenith swatches, fades to #DFECF7 at the horizon, and layers dawn/dusk/night, altitude thinning and aerosol haze on top.
+- Lua exposes `rage.sky` color controls and local `HH:MM` daily schedules with optional smooth transitions.
+
+### Implemented in RAGE PC 0.26 — latitude and seasonal solar cycle
+- Scene format v12 persists project latitude and longitude; old scenes default to 0°, 0° and remain readable.
+- NOAA's equation-of-time, solar-declination and hour-angle approximation drives true solar time and solar elevation using local date/time, current UTC offset including daylight saving, and east-positive longitude.
+- Sunrise, sunset, dawn and twilight now shift with season and project geography. The Inspector shows latitude, longitude and solar-elevation diagnostics; Lua exposes `rage.sky.set_location(latitude, longitude)`.
+- The model is a real-time approximation, not a full ephemeris or wavelength-integrated spectral solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
 
 ## Milestone 1.2 — Atmosphere, clouds and weather
 
 - Physically coherent clear-sky scattering and blue daytime sky.
-- Solar elevation, sunset, sunrise and moon/night cycle.
+- Seasonal solar elevation, sunrise/sunset and twilight are implemented; a physically animated moon cycle remains planned.
 - Exposure adaptation and night luminance targets that prevent a day-bright night sky.
 - Independent controls for fog density, cloud coverage, humidity, precipitation and exposure.
 - Weather fields with gradual transitions rather than abrupt color swaps.
