@@ -862,6 +862,17 @@ bool ScriptSystem::detach(std::uint64_t entityId) {
   return true;
 }
 
+void ScriptSystem::reset() {
+  std::vector<std::uint64_t> entityIds;
+  entityIds.reserve(scripts_.size());
+  for (const auto& [entityId, entry] : scripts_) {
+    (void)entry;
+    entityIds.push_back(entityId);
+  }
+  for (const std::uint64_t entityId : entityIds) detach(entityId);
+  input_ = nullptr;
+}
+
 void ScriptSystem::synchronize(Scene& scene, const InputSystem* input) {
   input_ = input;
   std::vector<std::uint64_t> remove;
