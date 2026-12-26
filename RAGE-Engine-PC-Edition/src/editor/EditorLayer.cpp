@@ -2968,6 +2968,7 @@ void EditorLayer::renderScriptEditor(Scene& scene, ScriptSystem& scripts) {
     try {
       std::ofstream output(scriptEditorPath_, std::ios::binary | std::ios::trunc);
       output << scriptEditorBuffer_.data();
+      output.close();
       if (!output) throw std::runtime_error("Disk write failed.");
       if (playModeSession_.isPlaying()) {
         reloadAssignedScripts();
