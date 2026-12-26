@@ -51,6 +51,12 @@ The Content Browser now uses a versioned Asset Database with persistent UUID-sty
 
 See [the 0.23 project-management document](RAGE-Engine-PC-Edition/docs/PC_0_23_PROJECT_MANAGEMENT.md) and [the portable asset pipeline notes](RAGE-Engine-PC-Edition/docs/PC_0_22_PORTABLE_ASSETS.md). Complete USD layer traversal and every application-specific FBX sidecar convention are not claimed.
 
+## Runtime testing
+
+The editor now includes an in-editor Play/Stop workflow. Physics and Lua behaviors run only in Play Mode; Stop restores the original scene snapshot and discards runtime-spawned objects and other scene mutations. F5 toggles Play Mode, while Esc stops a running session.
+
+See the [Play Mode lifecycle and controls](RAGE-Engine-PC-Edition/docs/PLAY_MODE.md), [Lua scripting guide](RAGE-Engine-PC-Edition/docs/SCRIPTING_GUIDE.md), and [Point Light shadow seam-stability notes](RAGE-Engine-PC-Edition/docs/POINT_LIGHT_SHADOW_STABILITY.md).
+
 ## CI
 
 Windows CI configures the Release preset, compiles the editor and test targets, executes the complete CTest suite, and uploads the editor/shader artifacts. A green CI run validates compilation and automated tests; actual viewport/GPU behavior still requires a manual Windows runtime check.
