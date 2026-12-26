@@ -21,7 +21,7 @@ When Stop is requested, RAGE first resets the script runtime so Lua on_destroy c
 
 Scene Save, Save All, Reload Scene, Project Manager navigation, and Ctrl+S are disabled or blocked while Play Mode is active. Closing the application during Play restores the edit snapshot before the normal project save path runs.
 
-Runtime changes are intentionally discarded on Stop. Changes made to external Lua source files remain file changes and are not rolled back by the scene snapshot.
+Runtime changes are intentionally discarded on Stop and are not added to the authored Undo/Redo history. Changes made to external Lua source files remain file changes and are not rolled back by the scene snapshot.
 
 ## Current scope
 
