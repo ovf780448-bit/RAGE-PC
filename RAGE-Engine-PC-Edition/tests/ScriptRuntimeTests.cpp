@@ -112,9 +112,11 @@ int main() {
     if(std::abs(scene.findEntity(entityId)->transform.position.x-1.50F)>1.0e-4F)
       throw std::runtime_error("Re-enabled Lua component did not resume.");
 
-    scripts.detach(entityId);
+    scripts.reset();
+    if (scripts.scriptCount() != 0U)
+      throw std::runtime_error("Reset did not detach every runtime script.");
     if(std::abs(scene.findEntity(entityId)->transform.position.x-11.50F)>1.0e-4F)
-      throw std::runtime_error("Lua on_destroy did not run.");
+      throw std::runtime_error("Lua on_destroy did not run during runtime reset.");
 
     const fs::path sandboxPath=folder/"sandbox.lua";
     {
