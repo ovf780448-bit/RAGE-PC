@@ -1364,8 +1364,13 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
             }
           }
           if (ImGui::Button("REMOVE SCRIPT COMPONENT", {-1.0F, 28.0F})) {
-            scripts.detach(scriptTarget->id);
-            scriptTarget->script.reset();
+            const std::uint64_t targetId = scriptTarget->id;
+            scripts.detach(targetId);
+            // on_destroy is allowed to mutate the scene, so never reuse the
+            // pre-callback pointer after detaching the runtime behavior.
+            if (Entity* currentTarget = scene.findEntity(targetId)) {
+              currentTarget->script.reset();
+            }
             saveScene(scene);
           }
         }
