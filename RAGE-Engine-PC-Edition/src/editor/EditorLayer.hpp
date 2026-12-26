@@ -67,6 +67,17 @@ private:
     std::string label;
   };
 
+  struct EditorPlaySnapshot {
+    UiCanvas uiCanvas;
+    std::uint64_t selectedUiElement{0};
+    float uiScale{1.0F};
+    float audioPreviewVolume{0.8F};
+    float exposureEv{0.0F};
+    render::ShadowSettings shadowSettings{};
+    render::ScreenSpaceSettings screenSpaceSettings{};
+    render::VolumetricCloudSettings cloudSettings{};
+  };
+
   void renderToolbar(Scene&, AudioSystem&);
   void renderProjectManager(Scene&);
   void renderUiDesigner();
@@ -167,6 +178,7 @@ private:
   std::vector<EditorCommand> undoHistory_;
   std::vector<EditorCommand> redoHistory_;
   PlayModeSession playModeSession_;
+  std::optional<EditorPlaySnapshot> editorPlaySnapshot_;
   bool playRequestPending_{false};
   bool stopRequestPending_{false};
 
