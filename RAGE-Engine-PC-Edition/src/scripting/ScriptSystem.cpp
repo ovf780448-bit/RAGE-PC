@@ -569,15 +569,6 @@ void tickLocalSkySchedules(ScriptSystem::LuaContext& context,
   }
 }
 
-int luaEntityGetName(lua_State* state) {
-  auto* context = contextFor(state);
-  if (!context || !context->scene) return luaL_error(state, "No active RAGE scene context.");
-  const Entity* entity = context->scene->findEntity(context->entityId);
-  if (!entity) return luaL_error(state, "The script's entity no longer exists.");
-  lua_pushlstring(state, entity->name.data(), entity->name.size());
-  return 1;
-}
-
 int luaGetDeltaTime(lua_State* state) {
   auto* context = contextFor(state);
   lua_pushnumber(state, context ? context->deltaSeconds : 0.0F);
