@@ -3393,6 +3393,8 @@ void EditorLayer::loadScene(Scene& scene) {
 
 void EditorLayer::recordCommand(Scene& scene, const SceneSnapshot& before,
                                   std::string label) {
+  // Runtime edits are temporary and must not leak into the authored undo stack.
+  if (playModeSession_.isPlaying()) return;
   if (undoHistory_.size() >= 128) undoHistory_.erase(undoHistory_.begin());
   EditorCommand command;
   command.before = before;
