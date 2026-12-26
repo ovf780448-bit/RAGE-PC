@@ -510,7 +510,8 @@ void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio,
     return;
   }
 
-  if (!io.WantCaptureKeyboard && !io.WantTextInput && io.KeyCtrl) {
+  if (!playModeSession_.isPlaying() && !io.WantCaptureKeyboard &&
+      !io.WantTextInput && io.KeyCtrl) {
     if (ImGui::IsKeyPressed(ImGuiKey_S, false)) {
       saveScene(scene);
       saveProjectSettings();
@@ -570,6 +571,30 @@ void EditorLayer::render(Scene& scene, const Camera& camera, AudioSystem& audio,
   if (scriptEditorVisible_) renderScriptEditor(scene, scripts);
   if (scriptConsoleVisible_) renderScriptConsole(scripts);
   ImGui::Render();
+}
+
+void EditorLayer::beginPlayMode(Scene& scene) {
+  if (!playModeSession_.begin(scene)) return;
+  gizmoDragging_ = false;
+  gizmoDragAxis_ = GizmoAxis::None;
+  gizmoDragPlane_ = GizmoPlane::None;
+  gizmoStartEntityId_ = 0;
+  inspectorEditActive_ = false;
+  statusMessage_ = "Play Mode started. Runtime changes will be discarded when stopped.";
+}
+
+void EditorLayer::stopPlayMode(Scene& scene) {
+  if (!playModeSession_.stop(scene)) return;
+  if (!scene.findEntity(selectedEntity_)) {
+    selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
+  }
+  selectionInitialized_ = true;
+  gizmoDragging_ = false;
+  gizmoDragAxis_ = GizmoAxis::None;
+  gizmoDragPlane_ = GizmoPlane::None;
+  gizmoStartEntityId_ = 0;
+  inspectorEditActive_ = false;
+  statusMessage_ = "Play Mode stopped. The original edit scene has been restored.";
 }
 
 std::filesystem::path EditorLayer::recentProjectsFile() const {
@@ -981,10 +1006,11 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
     ImGui::TextColored({0.70F, 0.58F, 1.0F, 1.0F}, "RAGE");
     ImGui::SameLine();
     if (ImGui::BeginMenu("File")) {
-      if (ImGui::MenuItem("Save Scene", "Ctrl+S")) saveScene(scene);
-      if (ImGui::MenuItem("Reload Scene")) loadScene(scene);
+      const bool canEditScene = !playModeSession_.isPlaying();
+      if (ImGui::MenuItem("Save Scene", "Ctrl+S", false, canEditScene)) saveScene(scene);
+      if (ImGui::MenuItem("Reload Scene", nullptr, false, canEditScene)) loadScene(scene);
       ImGui::Separator();
-      if (ImGui::MenuItem("Project Manager")) {
+      if (ImGui::MenuItem("Project Manager", nullptr, false, canEditScene)) {
         saveScene(scene);
         saveProjectSettings();
         saveUiCanvas();
@@ -1001,8 +1027,9 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit")) {
-      const bool canUndo = !undoHistory_.empty();
-      const bool canRedo = !redoHistory_.empty();
+      const bool canEditScene = !playModeSession_.isPlaying();
+      const bool canUndo = canEditScene && !undoHistory_.empty();
+      const bool canRedo = canEditScene && !redoHistory_.empty();
       if (ImGui::MenuItem("Undo", "Ctrl+Z", false, canUndo)) {
         EditorCommand command = std::move(undoHistory_.back());
         undoHistory_.pop_back();
@@ -1018,7 +1045,7 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Project")) {
-      if (ImGui::MenuItem("Save All")) {
+      if (ImGui::MenuItem("Save All", nullptr, false, !playModeSession_.isPlaying())) {
         saveScene(scene);
         saveProjectSettings();
         saveUiCanvas();
@@ -1048,9 +1075,24 @@ void EditorLayer::renderToolbar(Scene& scene, AudioSystem& audio) {
       ImGui::EndMenu();
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("| %s", scenePath_.c_str());
+    const float playControlsX = std::max(
+      ImGui::GetCursorPosX(), (display.x - 170.0F) * 0.5F);
+    ImGui::SetCursorPosX(playControlsX);
+    if (playModeSession_.isPlaying()) {
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55F, 0.12F, 0.12F, 1.0F));
+      ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.72F, 0.16F, 0.16F, 1.0F));
+      ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.42F, 0.08F, 0.08F, 1.0F));
+      if (ImGui::Button("Stop", {64.0F, 24.0F})) stopRequestPending_ = true;
+      ImGui::PopStyleColor(3);
+      ImGui::SameLine();
+      ImGui::TextColored({1.0F, 0.42F, 0.32F, 1.0F}, "PLAYING");
+    } else {
+      if (ImGui::Button("Play", {64.0F, 24.0F})) playRequestPending_ = true;
+      ImGui::SameLine();
+      ImGui::TextColored({0.44F, 0.82F, 0.58F, 1.0F}, "EDIT MODE");
+    }
     ImGui::SameLine();
-    ImGui::TextDisabled("VULKAN | PC WORKSPACE");
+    ImGui::TextDisabled("| %s", scenePath_.c_str());
     ImGui::EndMenuBar();
   }
   ImGui::End();
@@ -3310,6 +3352,10 @@ void EditorLayer::saveCurrentProject(const Scene& scene) {
 }
 
 void EditorLayer::saveScene(const Scene& scene) {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before saving. Runtime changes are temporary.";
+    return;
+  }
   std::string error;
   try { std::filesystem::create_directories(std::filesystem::path(scenePath_).parent_path()); }
   catch (const std::filesystem::filesystem_error& exception) {
@@ -3325,6 +3371,10 @@ void EditorLayer::saveScene(const Scene& scene) {
 }
 
 void EditorLayer::loadScene(Scene& scene) {
+  if (playModeSession_.isPlaying()) {
+    statusMessage_ = "Stop Play Mode before reloading the scene.";
+    return;
+  }
   std::string error;
   if (scene.load(scenePath_, &error)) {
     selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
