@@ -615,12 +615,9 @@ void EditorLayer::stopPlayMode(Scene& scene, AudioSystem* audio) {
     cloudSettings_ = editorPlaySnapshot_->cloudSettings;
     editorPlaySnapshot_.reset();
   }
-  if (audio) {
-    std::string audioError;
-    if (!audio->setVolume(audioPreviewVolume_, &audioError) && !audioError.empty()) {
-      statusMessage_ = "Scene restored, but audio preview volume could not be restored: " + audioError;
-    }
-  }
+  std::string audioRestoreError;
+  const bool audioVolumeRestored =
+    !audio || audio->setVolume(audioPreviewVolume_, &audioRestoreError);
   if (!scene.findEntity(selectedEntity_)) {
     selectedEntity_ = scene.entities().empty() ? 0 : scene.entities().front().id;
   }
@@ -636,6 +633,9 @@ void EditorLayer::stopPlayMode(Scene& scene, AudioSystem* audio) {
   uiDesignerDragging_ = false;
   uiPreviewInteraction_ = false;
   statusMessage_ = "Play Mode stopped. The original edit scene and editor settings have been restored.";
+  if (!audioVolumeRestored && !audioRestoreError.empty()) {
+    statusMessage_ += " Audio preview volume restore failed: " + audioRestoreError;
+  }
 }
 
 std::filesystem::path EditorLayer::recentProjectsFile() const {
