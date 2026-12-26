@@ -10,6 +10,7 @@ extern "C" {
 }
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
@@ -555,6 +556,47 @@ int luaRageLog(lua_State* state) {
   return 0;
 }
 
+int luaEventsEmit(lua_State* state) {
+  auto* context = contextFor(state);
+  if (!context || !context->owner) return luaL_error(state, "No active RAGE script event context.");
+
+  std::size_t nameLength = 0;
+  const char* name = luaL_checklstring(state, 1, &nameLength);
+  if (nameLength == 0U || nameLength > 128U)
+    return luaL_argerror(state, 1, "event name must contain 1 to 128 bytes");
+
+  ScriptEventPayload payload{};
+  if (lua_gettop(state) >= 2 && !lua_isnil(state, 2)) {
+    switch (lua_type(state, 2)) {
+      case LUA_TBOOLEAN:
+        payload = lua_toboolean(state, 2) != 0;
+        break;
+      case LUA_TNUMBER: {
+        const double number = lua_tonumber(state, 2);
+        if (!std::isfinite(number))
+          return luaL_argerror(state, 2, "event number payload must be finite");
+        payload = number;
+        break;
+      }
+      case LUA_TSTRING: {
+        std::size_t payloadLength = 0;
+        const char* value = lua_tolstring(state, 2, &payloadLength);
+        if (payloadLength > 1024U)
+          return luaL_argerror(state, 2, "event string payload is limited to 1024 bytes");
+        payload = std::string(value ? value : "", payloadLength);
+        break;
+      }
+      default:
+        return luaL_argerror(state, 2, "payload must be nil, boolean, number, or string");
+    }
+  }
+
+  const bool queued = context->owner->emitEvent(
+    context->entityId, std::string(name, nameLength), std::move(payload));
+  lua_pushboolean(state, queued);
+  return 1;
+}
+
 void luaInstructionLimit(lua_State* state, lua_Debug*) {
   luaL_error(state, "RAGE Lua instruction budget exceeded (%d instructions).",
              kLuaInstructionBudget);
@@ -614,6 +656,11 @@ void registerRageApi(lua_State* state, ScriptSystem::LuaContext* context) {
   lua_pushcfunction(state, luaSceneDestroyEntity);
   lua_setfield(state, -2, "destroy_entity");
   lua_setfield(state, -2, "scene");
+
+  lua_newtable(state);
+  lua_pushcfunction(state, luaEventsEmit);
+  lua_setfield(state, -2, "emit");
+  lua_setfield(state, -2, "events");
 
   lua_newtable(state);
   lua_pushcfunction(state, luaMathClamp);
@@ -735,6 +782,28 @@ void ScriptSystem::setError(Entry& entry, std::string error) {
   entry.status.running = false;
   entry.status.lastError = std::move(error);
   writeLog(entry.status.entityId, "ERROR", entry.status.lastError);
+}
+
+bool ScriptSystem::emitEvent(std::uint64_t sourceEntityId, std::string name,
+                             ScriptEventPayload payload) {
+  constexpr std::size_t kMaximumQueuedEvents = 256U;
+  if (name.empty() || name.size() > 128U) return false;
+  if (const auto* text = std::get_if<std::string>(&payload);
+      text && text->size() > 1024U) return false;
+  if (const auto* number = std::get_if<double>(&payload);
+      number && !std::isfinite(*number)) return false;
+
+  if (pendingEvents_.size() >= kMaximumQueuedEvents) {
+    if (!eventQueueOverflowLogged_) {
+      writeLog(sourceEntityId, "WARN",
+               "Script event queue is full (256 events); additional events were dropped.");
+      eventQueueOverflowLogged_ = true;
+    }
+    return false;
+  }
+
+  pendingEvents_.push_back({sourceEntityId, std::move(name), std::move(payload)});
+  return true;
 }
 
 void ScriptSystem::closeLua(Entry& entry) noexcept {
@@ -870,6 +939,8 @@ void ScriptSystem::reset() {
     entityIds.push_back(entityId);
   }
   for (const std::uint64_t entityId : entityIds) detach(entityId);
+  pendingEvents_.clear();
+  eventQueueOverflowLogged_ = false;
   input_ = nullptr;
 }
 
@@ -972,6 +1043,71 @@ bool ScriptSystem::executeLuaCallback(Entry& entry, const char* callback,
   return true;
 }
 
+bool ScriptSystem::executeLuaEvent(Entry& entry, const ScriptEvent& event, Scene& scene) {
+  if (!entry.lua || !entry.context) return false;
+  entry.context->scene = &scene;
+  lua_sethook(entry.lua, luaInstructionLimit, LUA_MASKCOUNT, kLuaInstructionBudget);
+  lua_getglobal(entry.lua, "on_event");
+  if (lua_isnil(entry.lua, -1)) {
+    lua_pop(entry.lua, 1);
+    lua_sethook(entry.lua, nullptr, 0, 0);
+    return true;
+  }
+  if (!lua_isfunction(entry.lua, -1)) {
+    lua_pop(entry.lua, 1);
+    lua_sethook(entry.lua, nullptr, 0, 0);
+    setError(entry, "Lua callback 'on_event' exists but is not a function.");
+    return false;
+  }
+
+  lua_pushlstring(entry.lua, event.name.data(), event.name.size());
+  if (const auto* value = std::get_if<bool>(&event.payload)) {
+    lua_pushboolean(entry.lua, *value);
+  } else if (const auto* value = std::get_if<double>(&event.payload)) {
+    lua_pushnumber(entry.lua, *value);
+  } else if (const auto* value = std::get_if<std::string>(&event.payload)) {
+    lua_pushlstring(entry.lua, value->data(), value->size());
+  } else {
+    lua_pushnil(entry.lua);
+  }
+  lua_pushinteger(entry.lua, static_cast<lua_Integer>(event.sourceEntityId));
+
+  if (lua_pcall(entry.lua, 3, 0, 0) != LUA_OK) {
+    const char* message = lua_tostring(entry.lua, -1);
+    setError(entry, message ? message : "Unknown Lua event callback error.");
+    lua_pop(entry.lua, 1);
+    lua_sethook(entry.lua, nullptr, 0, 0);
+    return false;
+  }
+  lua_sethook(entry.lua, nullptr, 0, 0);
+  return true;
+}
+
+void ScriptSystem::dispatchEvents(Scene& scene) {
+  if (pendingEvents_.empty()) return;
+
+  // Swap before delivery so events emitted by callbacks are deferred to the next tick.
+  std::vector<ScriptEvent> events;
+  events.swap(pendingEvents_);
+  eventQueueOverflowLogged_ = false;
+
+  std::vector<std::uint64_t> recipients;
+  recipients.reserve(scripts_.size());
+  for (const auto& [entityId, entry] : scripts_) {
+    if (entry.lua && entry.status.enabled) recipients.push_back(entityId);
+  }
+
+  for (const auto& event : events) {
+    for (const std::uint64_t entityId : recipients) {
+      const auto found = scripts_.find(entityId);
+      if (found == scripts_.end() || !found->second.lua || !found->second.status.enabled) continue;
+      const Entity* entity = scene.findEntity(entityId);
+      if (!entity || !entity->script || !entity->script->enabled) continue;
+      executeLuaEvent(found->second, event, scene);
+    }
+  }
+}
+
 void ScriptSystem::update(float deltaSeconds) {
   const float safeDelta = std::clamp(deltaSeconds, 0.0F, 0.25F);
   for (auto& [entityId, entry] : scripts_) {
@@ -994,6 +1130,7 @@ void ScriptSystem::update(float deltaSeconds, Scene& scene, const InputSystem* i
   auto& sky = scene.skySettings();
   sky.advanceTransition(safeDelta);
   sky = render::sanitizeSkySettings(sky);
+  dispatchEvents(scene);
   for (auto& [entityId, entry] : scripts_) {
     if (!entry.status.enabled) continue;
     if (entry.native) {

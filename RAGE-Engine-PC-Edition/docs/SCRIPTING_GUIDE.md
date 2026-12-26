@@ -16,9 +16,34 @@ end
 function on_destroy()
     rage.log("Player behaviour stopped")
 end
+
+function on_event(name, payload, senderEntityId)
+    -- Handle messages sent by other gameplay behaviours.
+end
 ```
 
-Callbacks are optional. on_update(dt) runs once per simulation update. Use the supplied dt instead of assuming a fixed frame rate.
+Callbacks are optional. on_update(dt) runs once per simulation update. Use the supplied dt instead of assuming a fixed frame rate. on_event(name, payload, senderEntityId) receives messages emitted by other Lua behaviours.
+
+## Events between scripts
+
+Each Lua behaviour has an independent state. Use the event queue to communicate without sharing Lua globals:
+
+```lua
+-- A lever, trigger or UI behaviour:
+rage.events.emit("door.open.request", true)
+
+-- A door behaviour:
+function on_event(name, payload, senderEntityId)
+    if name == "door.open.request" and payload == true then
+        rage.log("Door received request from entity " .. senderEntityId)
+        -- Play an animation, update a component, or enable something here.
+    end
+end
+```
+
+Events are broadcast to enabled Lua behaviours; filter by name inside on_event. The callback receives the event name, a primitive payload (nil, boolean, number or string), and the sender entity ID. Event names are limited to 128 bytes and string payloads to 1024 bytes. The queue holds at most 256 pending events; emit returns false when full and the Script Console records one warning for the overflow.
+
+Delivery is deterministic: events queued before a simulation update are delivered at the start of that update. Events emitted from on_event or on_update are delivered on the following update, never recursively in the same dispatch batch. Pending events are discarded when Play Mode resets the script runtime.
 
 ## Input
 
@@ -71,7 +96,7 @@ rage.sky exposes set_zenith_color, set_horizon_color, set_conditions, set_locati
 
 ## Runtime safety
 
-Each Lua behaviour has a 16 MiB memory budget and a 100,000-instruction callback budget. File, OS, package, debug, coroutine, dynamic-load and garbage-collector APIs are unavailable to gameplay scripts. Scripts execute on the engine simulation thread and should do short per-frame work. Long-running loops will be stopped by the instruction budget.
+Each Lua behaviour has a 16 MiB memory budget and a 100,000-instruction callback budget. Event delivery is bounded to 256 queued messages, with small primitive payloads. File, OS, package, debug, coroutine, dynamic-load and garbage-collector APIs are unavailable to gameplay scripts. Scripts execute on the engine simulation thread and should do short per-frame work. Long-running loops will be stopped by the instruction budget.
 
 ## Example: a simple WASD controller
 

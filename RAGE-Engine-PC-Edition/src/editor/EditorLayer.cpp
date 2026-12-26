@@ -1427,6 +1427,7 @@ void EditorLayer::renderHierarchy(Scene& scene, AudioSystem& audio, ScriptSystem
       ImGui::BulletText("rage.entity.set_scale(x,y,z) / get_name()");
       ImGui::BulletText("rage.input.key_down(KEY_W), mouse_*(), gamepad_*()");
       ImGui::BulletText("rage.scene.create_entity(name) / destroy_entity(id)");
+      ImGui::BulletText("rage.events.emit(name, payload) -> on_event(name, payload, senderId)");
       ImGui::BulletText("rage.time.delta_time() / elapsed_seconds() / frame_index()");
       ImGui::BulletText("rage.delta_time() / rage.log(message)");
       ImGui::TextWrapped("Each entity runs in an independent Lua state. Standard file, OS, package and debug libraries are disabled; callbacks have an instruction budget.");

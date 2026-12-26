@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <variant>
 
 struct lua_State;
 
@@ -19,6 +20,14 @@ struct ScriptLogEntry {
   std::uint64_t entityId{0};
   std::string level;
   std::string message;
+};
+
+using ScriptEventPayload = std::variant<std::monostate, bool, double, std::string>;
+
+struct ScriptEvent {
+  std::uint64_t sourceEntityId{0};
+  std::string name;
+  ScriptEventPayload payload;
 };
 
 class NativeScript {
@@ -56,6 +65,8 @@ public:
   void update(float deltaSeconds);
   void update(float deltaSeconds, Scene& scene, const InputSystem* input = nullptr);
   void writeLog(std::uint64_t entityId, std::string level, std::string message);
+  bool emitEvent(std::uint64_t sourceEntityId, std::string name,
+                 ScriptEventPayload payload = {});
   void clearLogs() noexcept { logs_.clear(); }
   [[nodiscard]] const std::vector<ScriptLogEntry>& logs() const noexcept { return logs_; }
 
@@ -86,12 +97,16 @@ private:
 
   bool executeLuaCallback(Entry& entry, const char* callback,
                           float deltaSeconds, Scene* scene);
+  bool executeLuaEvent(Entry& entry, const ScriptEvent& event, Scene& scene);
+  void dispatchEvents(Scene& scene);
   void closeLua(Entry& entry) noexcept;
   void setError(Entry& entry, std::string error);
 
   std::map<std::uint64_t, Entry> scripts_;
   const InputSystem* input_{nullptr};
   std::vector<ScriptLogEntry> logs_;
+  std::vector<ScriptEvent> pendingEvents_;
+  bool eventQueueOverflowLogged_{false};
   std::uint64_t nextLogSequence_{1};
 };
 

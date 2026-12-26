@@ -118,6 +118,94 @@ int main() {
     if(std::abs(scene.findEntity(entityId)->transform.position.x-11.50F)>1.0e-4F)
       throw std::runtime_error("Lua on_destroy did not run during runtime reset.");
 
+    // Lua behaviours have isolated states; the event queue is their gameplay message bus.
+    if (auto* original = scene.findEntity(entityId)) original->script.reset();
+
+    const fs::path eventListenerPath = folder / "event_listener.lua";
+    const fs::path eventObserverPath = folder / "event_observer.lua";
+    const fs::path eventSenderPath = folder / "event_sender.lua";
+
+    rage::Entity& listenerCreated = scene.createEntity("Event Listener", rage::EntityKind::Empty);
+    const std::uint64_t listenerId = listenerCreated.id;
+    rage::Entity& observerCreated = scene.createEntity("Event Observer", rage::EntityKind::Empty);
+    const std::uint64_t observerId = observerCreated.id;
+    rage::Entity& senderCreated = scene.createEntity("Event Sender", rage::EntityKind::Empty);
+    const std::uint64_t senderId = senderCreated.id;
+
+    {
+      std::ofstream script(eventListenerPath);
+      script << "function on_event(name, payload, sourceId)\n"
+                "  if name == 'rage.test.signal' then\n"
+                "    assert(payload == true)\n"
+             << "    assert(sourceId == " << senderId << ")\n"
+                "    rage.entity.translate(5.0, 0.0, 0.0)\n"
+                "    assert(rage.events.emit('rage.test.reply', 'door unlocked'))\n"
+                "  end\n"
+                "end\n";
+    }
+    {
+      std::ofstream script(eventObserverPath);
+      script << "function on_event(name, payload, sourceId)\n"
+                "  if name == 'rage.test.reply' then\n"
+                "    assert(payload == 'door unlocked')\n"
+             << "    assert(sourceId == " << listenerId << ")\n"
+                "    rage.entity.translate(7.0, 0.0, 0.0)\n"
+                "  end\n"
+                "end\n";
+    }
+    {
+      std::ofstream script(eventSenderPath);
+      script << "function on_create()\n"
+                "  assert(rage.events.emit('rage.test.signal', true))\n"
+                "  local accepted = 0\n"
+                "  for index = 1, 300 do\n"
+                "    if rage.events.emit('rage.test.flood', index) then\n"
+                "      accepted = accepted + 1\n"
+                "    else\n"
+                "      break\n"
+                "    end\n"
+                "  end\n"
+                "  assert(accepted == 255)\n"
+                "end\n";
+    }
+
+    scene.findEntity(listenerId)->script.emplace();
+    scene.findEntity(listenerId)->script->assetPath = eventListenerPath.string();
+    scene.findEntity(observerId)->script.emplace();
+    scene.findEntity(observerId)->script->assetPath = eventObserverPath.string();
+    scene.findEntity(senderId)->script.emplace();
+    scene.findEntity(senderId)->script->assetPath = eventSenderPath.string();
+
+    scripts.synchronize(scene);
+    for (const std::uint64_t id : {listenerId, observerId, senderId}) {
+      const rage::ScriptStatus* eventStatus = scripts.status(id);
+      if (!eventStatus || !eventStatus->running || !eventStatus->enabled) {
+        throw std::runtime_error(eventStatus ? eventStatus->lastError :
+                                 "A Lua event behaviour did not load.");
+      }
+    }
+
+    scripts.update(0.016F, scene);
+    const rage::Entity* listenerAfterSignal = scene.findEntity(listenerId);
+    const rage::Entity* observerBeforeReply = scene.findEntity(observerId);
+    if (!listenerAfterSignal || !observerBeforeReply ||
+        std::abs(listenerAfterSignal->transform.position.x - 5.0F) > 1.0e-4F ||
+        std::abs(observerBeforeReply->transform.position.x) > 1.0e-4F) {
+      throw std::runtime_error("Lua event delivery or next-tick deferral failed.");
+    }
+
+    scripts.update(0.016F, scene);
+    const rage::Entity* observerAfterReply = scene.findEntity(observerId);
+    if (!observerAfterReply ||
+        std::abs(observerAfterReply->transform.position.x - 7.0F) > 1.0e-4F) {
+      throw std::runtime_error("Lua-to-Lua reply event was not delivered on the next update.");
+    }
+
+    scripts.reset();
+    for (const std::uint64_t id : {listenerId, observerId, senderId}) {
+      if (auto* eventEntity = scene.findEntity(id)) eventEntity->script.reset();
+    }
+
     const fs::path sandboxPath=folder/"sandbox.lua";
     {
       std::ofstream script(sandboxPath);
