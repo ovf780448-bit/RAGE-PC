@@ -29,8 +29,21 @@ void Engine::run(){
   window_.pollEvents();
   const float dt=clock_.tick();
   input_.poll(window_.nativeHandle());
+  if(input_.keyPressed(GLFW_KEY_F5)){
+   if(editor_.isPlaying()){
+    resetSimulationState();
+    editor_.stopPlayMode(scene_);
+   }else if(editor_.hasOpenProject()){
+    editor_.beginPlayMode(scene_);
+   }
+  }
   if(input_.keyPressed(GLFW_KEY_ESCAPE)){
-   glfwSetWindowShouldClose(window_.nativeHandle(),GLFW_TRUE);
+   if(editor_.isPlaying()){
+    resetSimulationState();
+    editor_.stopPlayMode(scene_);
+   }else{
+    glfwSetWindowShouldClose(window_.nativeHandle(),GLFW_TRUE);
+   }
   }
   if(editor_.isPlaying()){
   {
