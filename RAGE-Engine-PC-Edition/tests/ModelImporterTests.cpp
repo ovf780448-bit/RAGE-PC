@@ -267,11 +267,11 @@ int main() {
       std::ifstream input(portableScenePath);
       input >> portableJson;
     }
-    require(portableJson.value("version", 0) == 12,
-            "New scenes must use serialization version 12.");
+    require(portableJson.value("version", 0) == 13,
+            "New scenes must use serialization version 13.");
     require(portableJson.contains("skyAtmosphere") &&
             !portableJson["skyAtmosphere"].value("useTimePalette", true),
-            "Scene version 12 must persist sky atmosphere settings.");
+            "Scene version 13 must persist sky atmosphere settings.");
     bool sawPortableModelReference = false;
     bool sawPortableTextureReference = false;
     for (auto& entity : portableJson["entities"]) {
@@ -286,9 +286,9 @@ int main() {
       }
     }
     require(sawPortableModelReference,
-            "Scene version 12 must store model references relative to the scene.");
+            "Scene version 13 must store model references relative to the scene.");
     require(sawPortableTextureReference,
-            "Scene version 12 must store material texture references relative to the scene.");
+            "Scene version 13 must store material texture references relative to the scene.");
 
     // Older version 8 scenes keep their absolute path interpretation.
     auto legacyJson = portableJson;
@@ -316,9 +316,9 @@ int main() {
     rage::Scene movedScene;
     const fs::path movedScenePath = movedProject / "Scenes" / "Portable.ragescene";
     requireWithError([&] { return movedScene.load(movedScenePath,&error); },
-                     error, "Loading moved version 12 project failed");
+                     error, "Loading moved version 13 project failed");
     require(meshCount(movedScene) == 1U,
-            "Moved version 12 project must reload imported geometry.");
+            "Moved version 13 project must reload imported geometry.");
     require(!movedScene.skySettings().useTimePalette &&
             glm::length(movedScene.skySettings().zenithColorSrgb -
               rage::render::srgbHexColor(0x00BFFFU)) < 1.0e-4F &&
