@@ -8,6 +8,7 @@
 #include "render/ShadowSettings.hpp"
 #include "render/ScreenSpaceSettings.hpp"
 #include "scene/Scene.hpp"
+#include "editor/PlayMode.hpp"
 #include "scripting/ScriptSystem.hpp"
 #include "ui/UiSystem.hpp"
 
@@ -25,6 +26,20 @@ public:
   bool initialize();
   void render(Scene& scene, const Camera& camera, AudioSystem& audio, ScriptSystem& scripts);
   void saveCurrentProject(const Scene& scene);
+
+  [[nodiscard]] bool isPlaying() const noexcept { return playModeSession_.isPlaying(); }
+  [[nodiscard]] bool consumePlayRequest() noexcept {
+    const bool requested = playRequestPending_;
+    playRequestPending_ = false;
+    return requested;
+  }
+  [[nodiscard]] bool consumeStopRequest() noexcept {
+    const bool requested = stopRequestPending_;
+    stopRequestPending_ = false;
+    return requested;
+  }
+  void beginPlayMode(Scene& scene);
+  void stopPlayMode(Scene& scene, AudioSystem* audio = nullptr);
 
   [[nodiscard]] bool hasOpenProject() const noexcept { return projectLoaded_; }
   [[nodiscard]] bool projectManagerOpen() const noexcept { return projectManagerOpen_; }
@@ -52,11 +67,23 @@ private:
     std::string label;
   };
 
+  struct EditorPlaySnapshot {
+    UiCanvas uiCanvas;
+    std::uint64_t selectedUiElement{0};
+    float uiScale{1.0F};
+    float audioPreviewVolume{0.8F};
+    float exposureEv{0.0F};
+    render::ShadowSettings shadowSettings{};
+    render::ScreenSpaceSettings screenSpaceSettings{};
+    render::VolumetricCloudSettings cloudSettings{};
+  };
+
   void renderToolbar(Scene&, AudioSystem&);
   void renderProjectManager(Scene&);
   void renderUiDesigner();
   void renderHierarchy(Scene&, AudioSystem&, ScriptSystem&, float, float);
   void renderScriptEditor(Scene&, ScriptSystem&);
+  void renderScriptConsole(ScriptSystem&);
   void renderInspector(Scene&, float, float, float);
   void renderViewport(Scene&, const Camera&, float, float, float, float);
   void renderContentBrowser(Scene&, float, float, float, float);
@@ -94,6 +121,7 @@ private:
   std::filesystem::path scriptEditorPath_;
   std::string scriptEditorStatus_;
   bool scriptEditorVisible_{false};
+  bool scriptConsoleVisible_{false};
   bool uiDesignerVisible_{false};
   bool uiDesignerDragging_{false};
   bool uiGridSnap_{true};
@@ -149,6 +177,10 @@ private:
   bool inspectorEditActive_{false};
   std::vector<EditorCommand> undoHistory_;
   std::vector<EditorCommand> redoHistory_;
+  PlayModeSession playModeSession_;
+  std::optional<EditorPlaySnapshot> editorPlaySnapshot_;
+  bool playRequestPending_{false};
+  bool stopRequestPending_{false};
 
   bool viewportHovered_{false};
   bool selectionInitialized_{false};
