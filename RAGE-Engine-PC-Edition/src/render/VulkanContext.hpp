@@ -167,6 +167,8 @@ private:
  std::array<std::array<glm::mat4,kPointShadowFaceCount>,kMaxScenePointLights> pointLightViewProjections_{};
  std::array<PointLightRenderData,kMaxScenePointLights> pointLights_{};
  std::uint32_t pointLightCount_{0U};
+ std::array<SpotLightRenderData,kMaxSceneSpotLights> spotLights_{};
+ std::uint32_t spotLightCount_{0U};
  // Higher-resolution cascades reduce world-space texel size; PCF in basic.frag softens remaining edges.
  VkExtent2D shadowExtent_{4096,4096};
  std::array<glm::mat4,kShadowCascadeCount> shadowViewProjections_{};

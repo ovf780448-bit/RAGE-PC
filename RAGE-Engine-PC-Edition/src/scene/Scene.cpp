@@ -794,6 +794,42 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     target.shadowSamples = std::clamp(source.shadowSamples, 4U, 32U);
   }
 
+  std::array<SpotLightRenderData, kMaxSceneSpotLights> sceneSpotLights{};
+  std::uint32_t sceneSpotLightCount = 0U;
+  for (const auto& entity : entities_) {
+    if (!entity.visible || !entity.spotLight ||
+        sceneSpotLightCount >= kMaxSceneSpotLights) continue;
+    const glm::mat4 lightWorld = worldMatrix(entity.id);
+    const glm::vec3 worldLightPosition = glm::vec3(lightWorld[3]);
+    glm::vec3 worldDirection = glm::mat3(lightWorld) * glm::vec3(0.0F, 0.0F, -1.0F);
+    const float directionLengthSquared = glm::dot(worldDirection, worldDirection);
+    if (!std::isfinite(worldLightPosition.x) || !std::isfinite(worldLightPosition.y) ||
+        !std::isfinite(worldLightPosition.z) || !std::isfinite(directionLengthSquared) ||
+        directionLengthSquared < 1.0e-12F) continue;
+    worldDirection *= glm::inversesqrt(directionLengthSquared);
+
+    const auto& source = *entity.spotLight;
+    auto& target = sceneSpotLights[sceneSpotLightCount++];
+    target.position = worldLightPosition;
+    target.direction = worldDirection;
+    target.color = {
+      std::isfinite(source.color.r) ? std::clamp(source.color.r, 0.0F, 100.0F) : 1.0F,
+      std::isfinite(source.color.g) ? std::clamp(source.color.g, 0.0F, 100.0F) : 1.0F,
+      std::isfinite(source.color.b) ? std::clamp(source.color.b, 0.0F, 100.0F) : 1.0F
+    };
+    target.intensity = std::isfinite(source.intensity)
+      ? std::clamp(source.intensity, 0.0F, 100000.0F) : 0.0F;
+    target.range = std::isfinite(source.range)
+      ? std::clamp(source.range, 0.05F, 5000.0F) : 18.0F;
+    const float innerDegrees = std::isfinite(source.innerConeDegrees)
+      ? std::clamp(source.innerConeDegrees, 0.5F, 89.0F) : 15.0F;
+    const float outerDegrees = std::isfinite(source.outerConeDegrees)
+      ? std::clamp(source.outerConeDegrees, innerDegrees + 0.5F, 89.5F)
+      : std::clamp(30.0F, innerDegrees + 0.5F, 89.5F);
+    target.innerConeCos = std::cos(glm::radians(innerDegrees));
+    target.outerConeCos = std::cos(glm::radians(outerDegrees));
+  }
+
   for (const auto& entity : entities_) {
     if (!entity.visible || !entity.meshRenderer) continue;
 
@@ -808,6 +844,8 @@ std::vector<RenderInstance> Scene::renderInstances() const {
     instance.directionalLight = sceneLight;
     instance.pointLights = scenePointLights;
     instance.pointLightCount = scenePointLightCount;
+    instance.spotLights = sceneSpotLights;
+    instance.spotLightCount = sceneSpotLightCount;
     instance.castShadows = entity.meshRenderer->castShadows;
     instance.receiveShadows = entity.meshRenderer->receiveShadows;
     result.push_back(std::move(instance));
@@ -1075,7 +1113,7 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
   try {
     Json root;
     root["format"] = "RAGE Scene";
-    root["version"] = 12;
+    root["version"] = 13;
     root["skyAtmosphere"] = {
       {"useTimePalette", skySettings_.useTimePalette},
       {"useLocalTime", skySettings_.useLocalTime},
@@ -1148,6 +1186,15 @@ bool Scene::save(const std::filesystem::path& path, std::string* error) const {
           {"shadowSamples", entity.pointLight->shadowSamples}
         };
       }
+      if (entity.spotLight) {
+        components["spotLight"] = {
+          {"color", toJson(entity.spotLight->color)},
+          {"intensity", entity.spotLight->intensity},
+          {"range", entity.spotLight->range},
+          {"innerConeDegrees", entity.spotLight->innerConeDegrees},
+          {"outerConeDegrees", entity.spotLight->outerConeDegrees}
+        };
+      }
       if (entity.script) {
         components["script"] = {
           {"assetPath", storeSceneRelativePath(entity.script->assetPath, path)},
@@ -1209,7 +1256,7 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
     input >> root;
     const int version = root.value("version", 0);
     if (!root.is_object() || root.value("format", std::string{}) != "RAGE Scene" ||
-        (version < 1 || version > 12) || !root.contains("entities") ||
+        (version < 1 || version > 13) || !root.contains("entities") ||
         !root["entities"].is_array()) {
       throw std::runtime_error("Unsupported or invalid RAGE scene.");
     }
@@ -1340,6 +1387,25 @@ bool Scene::load(const std::filesystem::path& path, std::string* error) {
           entity.pointLight->shadowRadiusTexels = std::isfinite(shadowRadius)
             ? std::clamp(shadowRadius, 0.0F, 8.0F) : 1.5F;
           entity.pointLight->shadowSamples = std::clamp(component.value("shadowSamples", 16U), 4U, 32U);
+        }
+        if (components.contains("spotLight")) {
+          const auto& component = components["spotLight"];
+          entity.spotLight.emplace();
+          entity.spotLight->color = fromJson(
+            component.value("color", Json{}), glm::vec3(1.0F));
+          const float intensity = component.value("intensity", 50.0F);
+          const float range = component.value("range", 18.0F);
+          const float innerDegrees = component.value("innerConeDegrees", 15.0F);
+          const float outerDegrees = component.value("outerConeDegrees", 30.0F);
+          entity.spotLight->intensity = std::isfinite(intensity)
+            ? std::clamp(intensity, 0.0F, 100000.0F) : 50.0F;
+          entity.spotLight->range = std::isfinite(range)
+            ? std::clamp(range, 0.05F, 5000.0F) : 18.0F;
+          entity.spotLight->innerConeDegrees = std::isfinite(innerDegrees)
+            ? std::clamp(innerDegrees, 0.5F, 89.0F) : 15.0F;
+          entity.spotLight->outerConeDegrees = std::isfinite(outerDegrees)
+            ? std::clamp(outerDegrees, entity.spotLight->innerConeDegrees + 0.5F, 89.5F)
+            : std::clamp(30.0F, entity.spotLight->innerConeDegrees + 0.5F, 89.5F);
         }
         if (components.contains("script")) {
           const auto& component = components["script"];

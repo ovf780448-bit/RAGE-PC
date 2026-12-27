@@ -1877,6 +1877,11 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
       entity->pointLight.emplace();
       recordCommand(scene, before, "Add Point Light component");
     }
+    if (!entity->spotLight && ImGui::MenuItem("Spot Light")) {
+      const SceneSnapshot before = scene.snapshot();
+      entity->spotLight.emplace();
+      recordCommand(scene, before, "Add Spot Light component");
+    }
     if (!entity->rigidBody && ImGui::MenuItem("Rigid Body")) {
       const SceneSnapshot before = scene.snapshot();
       entity->rigidBody.emplace();
@@ -2137,6 +2142,52 @@ void EditorLayer::renderInspector(Scene& scene, float width, float height, float
         const SceneSnapshot before = scene.snapshot();
         entity->pointLight.reset();
         recordCommand(scene, before, "Remove Point Light component");
+      }
+    }
+  }
+
+  if (entity->spotLight) {
+    if (ImGui::CollapsingHeader("Spot Light", ImGuiTreeNodeFlags_DefaultOpen)) {
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::ColorEdit3("Spot Light Color",
+          glm::value_ptr(entity->spotLight->color));
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Spot Luminous Intensity",
+          &entity->spotLight->intensity, 0.5F, 0.0F, 100000.0F);
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::DragFloat("Spot Light Range",
+          &entity->spotLight->range, 0.1F, 0.05F, 5000.0F, "%.2f m");
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const bool changed = ImGui::SliderFloat("Inner Cone",
+          &entity->spotLight->innerConeDegrees, 0.5F, 89.0F, "%.1f deg");
+        if (changed && entity->spotLight->outerConeDegrees <= entity->spotLight->innerConeDegrees) {
+          entity->spotLight->outerConeDegrees =
+            std::min(89.5F, entity->spotLight->innerConeDegrees + 0.5F);
+        }
+        trackLastItem(before, changed);
+      }
+      {
+        const SceneSnapshot before = scene.snapshot();
+        const float minimumOuter = std::min(89.5F, entity->spotLight->innerConeDegrees + 0.5F);
+        const bool changed = ImGui::SliderFloat("Outer Cone",
+          &entity->spotLight->outerConeDegrees, minimumOuter, 89.5F, "%.1f deg");
+        trackLastItem(before, changed);
+      }
+      ImGui::TextWrapped("Direction follows the entity's local -Z axis. Rotate the entity to aim the cone.");
+      if (ImGui::SmallButton("Remove Spot Light")) {
+        const SceneSnapshot before = scene.snapshot();
+        entity->spotLight.reset();
+        recordCommand(scene, before, "Remove Spot Light component");
       }
     }
   }

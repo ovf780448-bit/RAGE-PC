@@ -108,6 +108,26 @@ struct PointLightRenderData {
   std::uint32_t shadowSamples{16U};
 };
 
+struct SpotLightComponent {
+  glm::vec3 color{1.0F};
+  float intensity{50.0F};
+  float range{18.0F};
+  float innerConeDegrees{15.0F};
+  float outerConeDegrees{30.0F};
+};
+
+inline constexpr std::uint32_t kMaxSceneSpotLights = 4U;
+
+struct SpotLightRenderData {
+  glm::vec3 position{0.0F};
+  glm::vec3 direction{0.0F, 0.0F, -1.0F};
+  glm::vec3 color{1.0F};
+  float intensity{0.0F};
+  float range{0.0F};
+  float innerConeCos{0.9659258F};
+  float outerConeCos{0.8660254F};
+};
+
 struct ScriptComponent {
   std::string assetPath;
   bool enabled{true};
@@ -133,6 +153,7 @@ struct Entity {
   std::optional<CameraComponent> camera;
   std::optional<DirectionalLightComponent> directionalLight;
   std::optional<PointLightComponent> pointLight;
+  std::optional<SpotLightComponent> spotLight;
   std::optional<RigidBodyComponent> rigidBody;
   std::optional<ScriptComponent> script;
 };
@@ -147,6 +168,8 @@ struct RenderInstance {
   bool receiveShadows{true};
   std::array<PointLightRenderData, kMaxScenePointLights> pointLights{};
   std::uint32_t pointLightCount{0U};
+  std::array<SpotLightRenderData, kMaxSceneSpotLights> spotLights{};
+  std::uint32_t spotLightCount{0U};
 };
 
 struct SceneSnapshot {

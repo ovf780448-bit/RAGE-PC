@@ -144,7 +144,21 @@ int main() {
     pointLightEntity.pointLight->shadowRadiusTexels = 2.25F;
     pointLightEntity.pointLight->shadowSamples = 24U;
     const std::uint64_t pointLightId = pointLightEntity.id;
-    // Creating the Point Light may reallocate the entity vector. Reacquire the
+    auto& spotLightParent = scene.createEntity("Spot Light Parent", rage::EntityKind::Empty);
+    const std::uint64_t spotLightParentId = spotLightParent.id;
+    spotLightParent.transform.position = {5.0F, 2.0F, -1.0F};
+    spotLightParent.transform.rotation = {0.0F, 90.0F, 0.0F};
+    auto& spotLightEntity = scene.createEntity("Spot Light", rage::EntityKind::Empty);
+    const std::uint64_t spotLightId = spotLightEntity.id;
+    spotLightEntity.spotLight.emplace();
+    spotLightEntity.spotLight->color = {0.25F, 0.65F, 1.0F};
+    spotLightEntity.spotLight->intensity = 135.0F;
+    spotLightEntity.spotLight->range = 32.0F;
+    spotLightEntity.spotLight->innerConeDegrees = 12.0F;
+    spotLightEntity.spotLight->outerConeDegrees = 28.0F;
+    require(scene.setParent(spotLightId, spotLightParentId, false),
+            "Spot Light must support parent-driven aiming transforms.");
+    // Creating lights may reallocate the entity vector. Reacquire the
     // mesh entity by stable ID instead of using its invalidated earlier reference.
     auto* serializedMaterialChild = scene.findEntity(materialChildId);
     require(serializedMaterialChild != nullptr, "Material Child must remain in the scene.");
@@ -220,6 +234,31 @@ int main() {
     require(near(pointLightRenderInstances.front().pointLights[0].intensity, 72.0F) &&
             near(pointLightRenderInstances.front().pointLights[0].range, 24.0F),
             "Point Light render data must preserve sanitized intensity and range.");
+
+    const rage::Entity* loadedSpotLight = loaded.findEntity(spotLightId);
+    require(loadedSpotLight && loadedSpotLight->spotLight.has_value(),
+            "Spot Light component must survive scene serialization.");
+    require(loadedSpotLight->parentId == spotLightParentId,
+            "Spot Light hierarchy must survive scene serialization.");
+    requireNear(loadedSpotLight->spotLight->color, glm::vec3(0.25F, 0.65F, 1.0F),
+                "Spot Light color must survive scene serialization.");
+    require(near(loadedSpotLight->spotLight->intensity, 135.0F) &&
+            near(loadedSpotLight->spotLight->range, 32.0F) &&
+            near(loadedSpotLight->spotLight->innerConeDegrees, 12.0F) &&
+            near(loadedSpotLight->spotLight->outerConeDegrees, 28.0F),
+            "Spot Light range, intensity and cone angles must survive scene serialization.");
+    require(!pointLightRenderInstances.empty() &&
+            pointLightRenderInstances.front().spotLightCount == 1U,
+            "Visible mesh render instances must receive the bounded spot-light list.");
+    const auto& spotRenderData = pointLightRenderInstances.front().spotLights[0];
+    requireNear(spotRenderData.position, glm::vec3(5.0F, 2.0F, -1.0F),
+                "Spot Light render data must use its parent-composed world position.");
+    requireNear(spotRenderData.direction, glm::vec3(-1.0F, 0.0F, 0.0F),
+                "Spot Light direction must follow the transformed local -Z axis.");
+    require(near(spotRenderData.intensity, 135.0F) && near(spotRenderData.range, 32.0F) &&
+            near(spotRenderData.innerConeCos, std::cos(glm::radians(12.0F))) &&
+            near(spotRenderData.outerConeCos, std::cos(glm::radians(28.0F))),
+            "Spot Light GPU-ready data must preserve photometry and convert cone angles to cosines.");
 
     // Play Mode must discard runtime mutations and restore the authored edit scene.
     rage::Scene playScene;

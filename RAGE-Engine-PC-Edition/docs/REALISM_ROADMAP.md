@@ -103,7 +103,7 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - Async HDR decoding/convolution and GPU upload so environment changes do not stall the render loop.
 - Environment intensity/rotation/exposure controls and visual skybox/background rendering.
 - Automatic exposure, temporal exposure adaptation and broader color management; manual EV exposure and ACES are implemented.
-- Directional and point lights; spot lights remain planned.
+- Directional and point-light illumination and shadows are implemented; Spot Light illumination is implemented in RAGE PC 0.27. Spot Light shadows remain planned.
 - Configurable directional/point shadow-map quality, Spot Light shadows, shadow atlases and contact shadows; directional CSM and seam-aware point-light cubemap PCF are implemented.
 - RAGE PC 0.19 has half-resolution Vulkan SSR/SSGI passes, min/max Hi-Z traversal, SSR binary hit refinement and environment-specular fallback, SSGI camera reprojection with depth/normal rejection, and depth/normal bilateral upsampling. Remaining: dedicated motion-vector-aware history for animated objects, temporal SSR filtering, local/planar probes, voxel/probe GI and optional ray-traced quality tiers.
 - Temporal anti-aliasing and selected post-processing with quality settings.
@@ -130,6 +130,16 @@ This roadmap orders the requested systems by technical dependency. It is a devel
 - NOAA's equation-of-time, solar-declination and hour-angle approximation drives true solar time and solar elevation using local date/time, current UTC offset including daylight saving, and east-positive longitude.
 - Sunrise, sunset, dawn and twilight now shift with season and project geography. The Inspector shows latitude, longitude and solar-elevation diagnostics; Lua exposes `rage.sky.set_location(latitude, longitude)`.
 - The model is a real-time approximation, not a full ephemeris or wavelength-integrated spectral solver. See [SKY_ATMOSPHERE_SCRIPTING.md](SKY_ATMOSPHERE_SCRIPTING.md).
+
+### Implemented in RAGE PC 0.27 — Spot Lights
+
+- Added a serializable Spot Light component with color, intensity, range, inner cone and outer cone angles.
+- Spot direction follows the entity's transformed local -Z axis, including parent transforms; rotation in the Inspector aims the light.
+- The renderer gathers up to four visible Spot Lights independently of the four Point Lights.
+- PBR and Toon receive inverse-square local illumination, a bounded range fade and a smooth inner-to-outer cone transition. Unlit materials remain unaffected.
+- Scene format v13 stores Spot Light properties while versions 1–12 remain loadable.
+- Inspector supports component creation/removal and editing of color, intensity, range and cone angles, with scene-snapshot undo/redo.
+- This slice intentionally does not add Spot Light shadow maps; point-light cubemap shadows and directional CSM remain independent.
 
 ## Milestone 1.2 — Atmosphere, clouds and weather
 

@@ -21,6 +21,11 @@ layout(set=0,binding=0,std140) uniform DrawData {
   vec4 pointLightColorIntensity[4];
   vec4 pointLightShadowSettings[4];
   vec4 pointLightInfo;
+  vec4 spotLightPositionRange[4];
+  vec4 spotLightDirectionInnerCos[4];
+  vec4 spotLightColorIntensity[4];
+  vec4 spotLightConeSettings[4];
+  vec4 spotLightInfo;
 } drawData;
 layout(set=0,binding=1) uniform sampler2DArray directionalShadowMap;
 layout(set=0,binding=2) uniform sampler2D baseColorMap;
@@ -436,6 +441,42 @@ void main(){
       } else {
         color += shadePbr(weatheredBase, n, v, pointL, pointRadiance,
                           metallic, effectiveRoughness, pointVisibility,
+                          clearcoat, coatRoughness);
+      }
+    }
+  }
+
+  if (model != 2) {
+    int spotLightCount = clamp(int(drawData.spotLightInfo.x + 0.5), 0, 4);
+    for (int lightIndex = 0; lightIndex < 4; ++lightIndex) {
+      if (lightIndex >= spotLightCount) break;
+      vec4 positionRange = drawData.spotLightPositionRange[lightIndex];
+      vec4 directionInner = drawData.spotLightDirectionInnerCos[lightIndex];
+      vec4 colorIntensity = drawData.spotLightColorIntensity[lightIndex];
+      float outerCos = clamp(drawData.spotLightConeSettings[lightIndex].x, -1.0, 1.0);
+      vec3 toLight = positionRange.xyz - worldPosition;
+      float distanceToLight = length(toLight);
+      float range = max(positionRange.w, 0.05);
+      if (distanceToLight <= 0.001 || distanceToLight >= range) continue;
+
+      vec3 spotL = toLight / distanceToLight;
+      float coneCos = dot(normalize(directionInner.xyz), -spotL);
+      float coneFactor = smoothstep(outerCos, clamp(directionInner.w, outerCos, 1.0), coneCos);
+      if (coneFactor <= 0.0001) continue;
+
+      float rangeFade = 1.0 - smoothstep(range * 0.82, range, distanceToLight);
+      float attenuation = coneFactor * rangeFade * rangeFade /
+                          max(distanceToLight * distanceToLight, 0.25);
+      vec3 spotRadiance = colorIntensity.rgb *
+                          max(colorIntensity.a, 0.0) * attenuation;
+
+      if (model == 1) {
+        float ndl = max(dot(n, spotL), 0.0);
+        float band = ndl < 0.28 ? 0.34 : (ndl < 0.66 ? 0.68 : 1.0);
+        color += base * spotRadiance * band;
+      } else {
+        color += shadePbr(weatheredBase, n, v, spotL, spotRadiance,
+                          metallic, effectiveRoughness, 1.0,
                           clearcoat, coatRoughness);
       }
     }

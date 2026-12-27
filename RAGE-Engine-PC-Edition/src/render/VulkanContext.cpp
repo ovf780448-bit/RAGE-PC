@@ -172,13 +172,23 @@ struct alignas(16) DrawUniformData {
   std::array<glm::vec4, kMaxScenePointLights> pointLightColorIntensity{};
   std::array<glm::vec4, kMaxScenePointLights> pointLightShadowSettings{};
   glm::vec4 pointLightInfo{0.0F};
+  std::array<glm::vec4, kMaxSceneSpotLights> spotLightPositionRange{};
+  std::array<glm::vec4, kMaxSceneSpotLights> spotLightDirectionInnerCos{};
+  std::array<glm::vec4, kMaxSceneSpotLights> spotLightColorIntensity{};
+  std::array<glm::vec4, kMaxSceneSpotLights> spotLightConeSettings{};
+  glm::vec4 spotLightInfo{0.0F};
 };
 static_assert(offsetof(DrawUniformData, pointLightPositionRange) == 528 &&
               offsetof(DrawUniformData, pointLightColorIntensity) == 592 &&
               offsetof(DrawUniformData, pointLightShadowSettings) == 656 &&
               offsetof(DrawUniformData, pointLightInfo) == 720 &&
-              sizeof(DrawUniformData) == 736,
-              "Point-light uniform data must match the compact GLSL std140 layout.");
+              offsetof(DrawUniformData, spotLightPositionRange) == 736 &&
+              offsetof(DrawUniformData, spotLightDirectionInnerCos) == 800 &&
+              offsetof(DrawUniformData, spotLightColorIntensity) == 864 &&
+              offsetof(DrawUniformData, spotLightConeSettings) == 928 &&
+              offsetof(DrawUniformData, spotLightInfo) == 992 &&
+              sizeof(DrawUniformData) == 1008,
+              "Point/spot-light uniform data must match the compact GLSL std140 layout.");
 
 struct alignas(16) PointShadowPushConstants {
   glm::mat4 lightViewProjection{1.0F};
@@ -1678,6 +1688,15 @@ bool VulkanContext::updateDrawUniform(const RenderInstance& instance,
       light.shadowRadiusTexels,
       static_cast<float>(light.shadowSamples)
     };
+  }
+  data.spotLightInfo = {static_cast<float>(spotLightCount_), 0.0F, 0.0F, 0.0F};
+  for (std::uint32_t lightIndex = 0; lightIndex < spotLightCount_; ++lightIndex) {
+    const auto& light = spotLights_[lightIndex];
+    data.spotLightPositionRange[lightIndex] = glm::vec4(light.position, light.range);
+    data.spotLightDirectionInnerCos[lightIndex] =
+      glm::vec4(light.direction, light.innerConeCos);
+    data.spotLightColorIntensity[lightIndex] = glm::vec4(light.color, light.intensity);
+    data.spotLightConeSettings[lightIndex] = {light.outerConeCos, 0.0F, 0.0F, 0.0F};
   }
 
   void* mapped = nullptr;
@@ -4247,6 +4266,14 @@ bool VulkanContext::drawFrame(GLFWwindow* window, bool framebufferResized,
   if (!instances.empty()) {
     for (std::uint32_t lightIndex = 0; lightIndex < pointLightCount_; ++lightIndex) {
       pointLights_[lightIndex] = instances.front().pointLights[lightIndex];
+    }
+  }
+  spotLights_ = {};
+  spotLightCount_ = instances.empty()
+    ? 0U : std::min(instances.front().spotLightCount, kMaxSceneSpotLights);
+  if (!instances.empty()) {
+    for (std::uint32_t lightIndex = 0; lightIndex < spotLightCount_; ++lightIndex) {
+      spotLights_[lightIndex] = instances.front().spotLights[lightIndex];
     }
   }
   for (std::uint32_t lightIndex = 0; lightIndex < kMaxScenePointLights; ++lightIndex) {
